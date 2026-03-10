@@ -1,0 +1,1494 @@
+﻿<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Rukipedia</title>
+    <meta property="og:title" content="Rukipedia">
+    <meta name="description" content="Лента страниц Википедии на русском языке">
+    <meta property="og:description" content="Лента страниц Википедии на русском языке">
+    <meta property="og:locale" content="ru">
+    <meta property="og:type" content="website">
+    <meta content="#2cafff" name="theme-color" id="themeColorMeta" />
+    <link rel="manifest" href="app.webmanifest" />
+    <script>
+        (function () {
+            try {
+                var s = JSON.parse(localStorage.getItem("xikipedia-settings") || "{}");
+                var theme = s.theme || "theme-auto";
+                document.documentElement.setAttribute("data-theme", theme);
+                var isDark = theme === "theme-dark" || (theme === "theme-auto" && window.matchMedia('(prefers-color-scheme: dark)').matches);
+                document.getElementById('themeColorMeta').content = isDark ? "#15202B" : "#FFF";
+            } catch (e) { }
+        })();
+    </script>
+    <style>
+        :root {
+            --bg: light-dark(#FFF, #15202B);
+            --fg: light-dark(#000, #FFF);
+            --border: #38444D;
+            --theme: #2cafff;
+            --safe-bottom: 0px;
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+            color-scheme: light dark;
+
+            @media (prefers-color-scheme: light) {
+
+                &:has(#theme-auto:checked),
+                &[data-theme="theme-auto"] {
+                    .bottomNav button::before {
+                        filter: invert(100%);
+                    }
+
+                    color-scheme: only light;
+                }
+            }
+
+            &:has(#theme-light:checked),
+            &[data-theme="theme-light"] {
+                .bottomNav button::before {
+                    filter: invert(100%);
+                }
+
+                color-scheme: only light;
+            }
+
+            @media (prefers-color-scheme: dark) {
+
+                &:has(#theme-auto:checked),
+                &[data-theme="theme-auto"] {
+                    color-scheme: only dark;
+                }
+            }
+
+            &:has(#theme-dark:checked),
+            &[data-theme="theme-dark"] {
+                color-scheme: only dark;
+            }
+        }
+
+        html,
+        body {
+            background: var(--bg);
+            color: var(--fg);
+            font-family: system-ui, sans-serif;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            margin: 0;
+        }
+
+        .posts {
+            max-width: 600px;
+            width: 100vw;
+            outline: 1px solid var(--border);
+            height: fit-content;
+
+            &:has(.post) {
+                margin-bottom: 1000px;
+            }
+
+            &:not(:has(.post)) {
+                display: none;
+            }
+        }
+
+        .stats {
+            max-width: 300px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            position: fixed;
+            left: calc(50% + 330px);
+            top: 20px;
+            padding: 8px;
+        }
+
+        .post {
+            padding: 12px 24px;
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+
+            h1 {
+                font-size: 100%;
+                margin: 0;
+            }
+
+            p {
+                margin: 0;
+                word-break: break-word;
+            }
+
+            button {
+                align-self: end;
+                margin: -4px;
+                margin-top: 4px;
+                padding: 4px;
+                background: light-dark(#0000, #FFF0);
+                transition: background 0.2s, scale 0.2s cubic-bezier(.15, .67, 0, 1);
+                border-radius: 64px;
+
+                &:hover:not([data-liked]) {
+                    background: light-dark(#0002, #FFF2);
+                    scale: 1.1;
+                }
+
+                &:active:not([data-liked]),
+                &:active {
+                    scale: 0.9;
+                }
+
+                font-size: 0;
+                border: 0;
+
+                &::after {
+                    font-size: 16px;
+                    display: block;
+                    width: 24px;
+                    height: 24px;
+                    margin-top: 1px;
+                    margin-bottom: -1px;
+                    content: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.06,21.01c3.94,0,13.77-11.36,8.56-16.37-4.59-4.41-8.61,1.58-8.61,1.58,0,0-4.02-5.99-8.61-1.58-5.22,5.01,4.61,16.37,8.56,16.37h.11Z" stroke-width="2" fill="none" stroke="%2389A" stroke-linejoin="round"/></svg>') / "Like";
+                    cursor: pointer;
+                    /*                    filter: saturate(0) brightness(3) contrast(2) invert(1);*/
+                }
+
+                &[data-liked]::after {
+                    content: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m12.06,21.01c3.94,0,13.77-11.36,8.56-16.37-4.59-4.41-8.61,1.58-8.61,1.58,0,0-4.02-5.99-8.61-1.58-5.22,5.01,4.61,16.37,8.56,16.37h.11Z" stroke-width="2" fill="red" stroke="red"/></svg>') / "Like";
+                }
+            }
+
+            img.media {
+                border-radius: 16px;
+                border: 1px solid var(--border);
+                display: block;
+                margin: 8px 0;
+                max-width: min(512px, 100%);
+                max-height: 330px;
+                background: #FFF;
+            }
+
+            cursor: pointer;
+
+            &:hover {
+                background: light-dark(#EEE, #1C2732);
+            }
+        }
+
+        .fullImg {
+            max-height: 95%;
+            max-width: 95%;
+            min-width: 25%;
+            min-height: 25%;
+        }
+
+        body ::backdrop {
+            background: #0009;
+        }
+
+        #startScreen {
+            border: none;
+            background: transparent;
+            color: var(--fg);
+            position: fixed;
+            inset: 0 !important;
+            width: 100vw;
+            height: 100vh;
+            max-width: none;
+            max-height: none !important;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            box-sizing: border-box;
+        }
+
+        #startScreen .startCard {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            width: min(500px, 100%);
+            background: #fff;
+            color: #111;
+            border: 1px solid #d0d7de;
+            border-radius: 16px;
+            padding: 32px;
+            box-sizing: border-box;
+            gap: 16px;
+            box-shadow: 0 16px 40px #0003;
+
+            h1,
+            h2 {
+                margin: 0;
+            }
+        }
+
+        #categoryPickList {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin: 8px 0;
+        }
+
+        .categoryPicker {
+            border-radius: 100px;
+            cursor: pointer;
+            padding: 4px 4px 4px 8px;
+            display: inline-flex;
+            justify-content: space-between;
+            align-items: center;
+
+            &::after {
+                content: "+";
+                color: var(--theme);
+                font-size: 150%;
+                line-height: 0;
+                margin-left: 8px;
+            }
+
+            &:hover,
+            &:active {
+                background: light-dark(#0002, #0008);
+            }
+
+            &:has(input:checked) {
+                background: light-dark(#000, #FFF);
+                color: light-dark(#FFF, #000);
+
+                &::after {
+                    content: "в€’";
+                    color: light-dark(#FFF, #000);
+                }
+            }
+
+            &:has(input:focus-visible) {
+                outline: 2px solid var(--theme);
+            }
+
+            box-shadow: inset 0px 0px 1.2px 0px light-dark(#FFF, #000);
+            padding: 10px;
+            cursor: pointer;
+            background: light-dark(#EEE, #000);
+
+            input {
+                opacity: 0;
+                position: absolute;
+                pointer-events: none;
+            }
+        }
+
+        #startBtn {
+            border: none;
+            border-radius: 32px;
+            padding: 12px;
+            background: var(--theme);
+            color: #FFF;
+            font: inherit;
+            cursor: pointer;
+
+            &[disabled] {
+                background: #557;
+                cursor: not-allowed;
+            }
+        }
+
+        #categorySearch {
+            margin: 8px 0;
+            gap: 8px;
+
+            input {
+                border-radius: 32px;
+                padding: 12px;
+                background: #000;
+                color: #FFF;
+                border: 1px solid #000;
+                font: inherit;
+
+                &[disabled] {
+                    background: #557;
+                    cursor: not-allowed;
+                }
+            }
+
+            select:not(:has(option)) {
+                display: none;
+            }
+        }
+
+        a[href] {
+            color: var(--theme);
+        }
+
+        .bottomNav {
+            display: flex;
+            justify-content: space-around;
+            position: fixed;
+            bottom: 0;
+            background: var(--bg);
+            border-top: 1px solid var(--border);
+            max-width: 600px;
+            width: 100vw;
+            height: 48px;
+            box-sizing: border-box;
+            padding: 8px 0;
+            padding-bottom: calc(8px + var(--safe-bottom));
+
+            button {
+                font-size: 0;
+
+                &.hidden {
+                    display: none;
+                }
+
+                border: none;
+                background: none;
+                color: var(--fg);
+                cursor: pointer;
+                text-align: left;
+                padding: 0 3px;
+                transition: background 0.2s;
+                border-radius: 64px;
+
+                &::before {
+                    display: inline-block;
+                    content: attr(data-icon);
+                    font-size: 1rem;
+                    text-align: center;
+                    width: 24px;
+                    height: 24px;
+                }
+
+                &[data-icon="вљ™пёЏ"]::before {
+                    content: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" style="fill:none;stroke:%23fff;stroke-linecap:round;stroke-linejoin:round;stroke-width:2px"><polyline points="13.44 5.46 14.29 2.71 18.36 2.71 19.25 5.46 21.64 6.74"/><polyline points="21.64 6.74 24.19 5.39 27.07 8.27 25.75 10.85 26.54 13.44"/><polyline points="26.54 13.44 29.29 14.29 29.29 18.36 26.54 19.25 25.26 21.64"/><polyline points="25.26 21.64 26.61 24.19 23.73 27.07 21.15 25.75 18.56 26.54"/><polyline points="18.56 26.54 17.71 29.29 13.64 29.29 12.75 26.54 10.36 25.26"/><polyline points="10.36 25.26 7.81 26.61 4.93 23.73 6.25 21.15 5.46 18.56"/><polyline points="5.46 18.56 2.71 17.71 2.71 13.64 5.46 12.75 6.74 10.36"/><polyline points="6.74 10.36 5.39 7.81 8.27 4.93 10.85 6.25 13.44 5.46"/><polyline points="13.44 5.46 14.29 2.71 18.36 2.71 19.25 5.46 21.64 6.74"/><circle cx="16" cy="16" r="6" /></svg>') / "Settings"
+                }
+
+                &[data-icon="рџ™ЋрџЏ»вЂЌв™‚пёЏ"]::before {
+                    content: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" style="fill:none;stroke:%23fff;stroke-linecap:round;stroke-linejoin:round;stroke-width:2px"><circle cx="16" cy="10.34" r="7.14"/><path d="m15.87,28.8h12.77c-.36-5.39-1.18-7.54-4.22-9.98-.28-.23-.69-.23-.97,0-1.08.84-3.9,2.52-7.31,2.52h-.28c-3.41,0-6.24-1.68-7.31-2.52-.29-.22-.69-.22-.97,0-3.04,2.44-3.86,4.59-4.22,9.98h12.77s-.26,0-.26,0Z"/></svg>') / "Profiles"
+                }
+
+                &[data-icon="рџ“Љ"]::before {
+                    content: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" style="fill:none;stroke:%23fff;stroke-linecap:round;stroke-linejoin:round;stroke-width:2px"><rect x="13" y="17.75" width="6" height="12" rx="1" ry="1"/><rect x="22.5" y="3.75" width="6" height="26" rx="1" ry="1"/><rect x="3.5" y="10.75" width="6" height="19" rx="1" ry="1"/></svg>') / "Stats"
+                }
+
+                &[data-icon="в¬‡пёЏ"]::before {
+                    content: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" style="fill:none;stroke:%23fff;stroke-linecap:round;stroke-linejoin:round;stroke-width:2px"><path d="m16,4.44h2.11c1.1,0,2,.9,2,2v12.78h4.34c.45,0,.67.54.36.86l-8.36,8.37c-.25.25-.66.25-.91,0l-8.36-8.37c-.32-.32-.09-.86.36-.86h4.34V6.44c0-1.1.9-2,2-2h2.11Z"/></svg>') / "Download"
+                }
+
+                &:hover {
+                    background: light-dark(#0002, #FFF2);
+                }
+            }
+
+            a:has(.logo) {
+                display: none;
+            }
+
+            @media (width >=800px) {
+                gap: 12px;
+                border-top: none;
+                bottom: unset;
+                top: 16px;
+                left: calc(50vw - 320px);
+                flex-direction: column;
+                align-items: flex-start;
+                justify-content: flex-start;
+                width: fit-content;
+                translate: -100% 0;
+                height: 200px;
+
+                a:has(.logo) {
+                    display: block;
+                }
+
+                .logo {
+                    margin-left: 4px;
+                    display: block;
+                    image-rendering: pixelated;
+                    width: 32px;
+                }
+
+                button:not(.hidden) {
+                    padding: 8px;
+                    display: flex;
+                    align-items: center;
+                }
+
+                button::before {
+                    width: 24px;
+                    height: 24px;
+                    translate: 0 -1px;
+                }
+            }
+
+            @media (width >=960px) {
+                left: calc(50vw - 360px);
+
+                button:not(.hidden) {
+                    padding: 8px 12px 8px 4px;
+                    font-size: 1rem;
+                }
+
+                button::before {
+                    margin: 0 12px 0 4px;
+                }
+            }
+        }
+
+        body:has(>#loading)>.bottomNav,
+        body:has(>#startScreen)>.bottomNav {
+            display: none;
+        }
+
+        #loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            translate: -50% -50%;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+
+            &::before {
+                display: block;
+                animation: 1s spin linear infinite;
+                border-radius: 16px;
+                content: "";
+                width: 16px;
+                height: 16px;
+                border: 2px solid #89A;
+                border-top-color: var(--theme);
+            }
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg)
+            }
+        }
+
+        radio-picker {
+            display: flex;
+            border-radius: 64px;
+            width: fit-content;
+            overflow: clip;
+            border: 1px solid var(--border);
+            font-size: 1rem;
+            font-weight: 500;
+            color: #FFF;
+            background: #89A;
+
+            label {
+                &:has(input:checked) {
+                    box-shadow: inset 0px 0px 0px 64px #0004;
+                }
+
+                &:has(input:focus-visible) {
+                    outline: 2px solid light-dark(#000, #FFF);
+                    outline-offset: -2px;
+                }
+
+                padding: 8px;
+
+                &:first-child {
+                    padding-left: 10px;
+                    border-radius: 64px 0 0 64px;
+                }
+
+                &:last-child {
+                    padding-right: 10px;
+                    border-radius: 0 64px 64px 0;
+                }
+
+                cursor: pointer;
+                background: #0000;
+
+                &:hover {
+                    background: light-dark(#0006, #FFF6);
+                }
+
+                &:active {
+                    background: light-dark(#0008, #FFF8);
+                }
+            }
+
+            input {
+                /* To allow screen reader to still access these. */
+                opacity: 0;
+                position: absolute;
+                pointer-events: none;
+            }
+        }
+
+        .modal {
+            &[open] {
+                display: flex;
+            }
+
+            flex-direction: column;
+            background: var(--bg);
+            border:none;
+            width: 90%;
+            height:90%;
+            max-width: 600px;
+            color: var(--fg);
+            border-radius: 8px;
+            padding: 32px;
+            box-sizing: border-box;
+
+            h1,
+            h2,
+            h3,
+            p {
+                margin: 0;
+            }
+
+            p {
+                text-wrap-style: pretty;
+            }
+
+            &>label,
+            &>pseudo-label {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                font-size: 1.2rem;
+                font-weight: 600;
+                margin: 24px 0 8px;
+                -webkit-user-select: none;
+                user-select: none;
+            }
+
+            &>label:has(input[type="checkbox"]) {
+                position: relative;
+                padding-right: 58px;
+
+                &::before {
+                    position: absolute;
+                    top: 0;
+                    right: 0;
+                    height: 26px;
+                    left: initial;
+                    content: "";
+                    transition: background 0.2s;
+                    background: #89A;
+                    border-radius: 32px;
+                    width: 50px;
+                    cursor: pointer;
+                }
+
+                &::after {
+                    position: absolute;
+                    top: 2px;
+                    right: 2px;
+                    height: 22px;
+                    content: "";
+                    background: #FFF;
+                    border-radius: 32px;
+                    aspect-ratio: 1/1;
+                    transition: background 0.2s, translate 0.2s;
+                    translate: calc(100% - 46px) 0;
+                    cursor: pointer;
+                }
+
+                &:has(input:checked) {
+                    &::before {
+                        background: var(--theme);
+                    }
+
+                    &::after {
+                        translate: 0 0;
+                    }
+                }
+
+                &:has(input:focus-visible) {
+                    &::before {
+                        outline: 2px solid light-dark(#000, #FFF);
+                    }
+                }
+
+                input {
+                    opacity: 0;
+                    position: absolute;
+                    pointer-events: none;
+                }
+            }
+
+            button.closeButton {
+                background: #0000;
+                color: var(--fg);
+                border: none;
+                cursor: pointer;
+                font-size: 1.2rem;
+                font-weight: normal;
+            }
+
+            button {
+                font-weight: 500;
+                cursor: pointer;
+                border: none;
+                background: var(--theme);
+                font-size: inherit;
+                font-weight: inherit;
+                color: #FFF;
+                border-radius: 32px;
+                padding: 12px;
+
+                &.btn-danger {
+                    background: red;
+                    color: #FFF;
+                }
+
+                &.btn-danger-outline {
+                    background: #0000;
+                    color: var(--fg);
+                    border: 2px solid red;
+                    box-sizing: border-box;
+                }
+
+                &.btn-outline {
+                    background: #0000;
+                    color: var(--fg);
+                    border: 2px solid var(--theme);
+                    box-sizing: border-box;
+                }
+            }
+
+            profile-entry {
+                padding: 8px;
+                padding-left: 20px;
+                border-radius: 32px;
+                border: 1px solid var(--border);
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-top: 8px;
+                cursor: pointer;
+                background: light-dark(#0000, #FFF0);
+                transition: background 0.1s;
+
+                button {
+                    cursor: pointer;
+                    background: #F000;
+                    color: red;
+                    font-weight: 600;
+                    border: none;
+                    transition: background 0.1s, color 0.1s;
+
+                    &:hover,
+                    &:active,
+                    &:focus {
+                        background: #F00;
+                        color: #FFF;
+                    }
+                }
+
+                &:hover,
+                &:active,
+                &:focus {
+                    background: light-dark(#0002, #FFF2);
+                }
+
+                &.current {
+                    font-weight: 600;
+                    border-color: var(--theme);
+                }
+            }
+
+            #profilesList>button {
+                width: 100%;
+                margin-top: 8px;
+            }
+        }
+
+        #statsModal {
+            details {
+                padding: 8px;
+                border-radius: 8px;
+                margin: 4px 0;
+                border: 1px solid var(--border);
+
+                summary {
+                    cursor: pointer;
+                }
+
+                .likedPostEntry {
+                    display: block;
+                    margin: 0;
+                    width: fit-content;
+                }
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <p id="loading">Загрузка...</p>
+    <nav class="bottomNav">
+        <a href="https://xikipedia.org"><img src="/favicon.ico" class="logo" /></a>
+        <button data-icon="рџ™ЋрџЏ»вЂЌв™‚пёЏ" onclick="showProfilesModal()">Профили</button>
+        <button data-icon="рџ“Љ" onclick="showStatsModal()">Статистика</button>
+        <button data-icon="вљ™пёЏ" onclick="showSettingsModal()">Настройки</button>
+        <button data-icon="в¬‡пёЏ" id="install" class="hidden">Установить</button>
+    </nav>
+    <div class="posts"></div>
+    <div id="startScreen" popover=manual>
+        <div class="startCard">
+            <div>
+                <h1>Rukipedia</h1>
+            </div>
+            <p>Rukipedia — лента страниц Википедии на русском языке. Дождитесь загрузки и нажмите «Продолжить».</p>
+            <div id="categoryPickList" style="display:none"></div>
+            <div id="categorySearch" style="display:none">
+                <input placeholder="" disabled />
+                <select size="5"></select>
+            </div>
+            <p id="loadingProgress" style="text-align:center;opacity:0.7"></p>
+            <button id="startBtn" disabled>Мне есть 18 лет. Продолжить.</button>
+        </div>
+    </div>
+    <dialog class="modal" id="profilesModal" closedby=any>
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <h2>Профили</h2><button class="closeButton" aria-label="Закрыть" onclick=profilesModal.close()>X</button>
+        </div>
+        <p id="storeDataWarning">У вас отключено сохранение данных в настройках. Изменения в профилях не будут сохраняться, пока вы снова не включите эту опцию.</p>
+        <div id="profilesList"></div>
+    </dialog>
+    <dialog class="modal" id="statsModal" closedby=any>
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <h2>Статистика</h2><button class="closeButton" aria-label="Закрыть" onclick=statsModal.close()>X</button>
+        </div>
+        <p id="generalStats"></p>
+        <details ontoggle=updateTopStats()>
+            <summary>Топ категорий</summary>
+            <div id="top100"></div>
+        </details>
+        <details ontoggle=updateTopStats()>
+            <summary>Нижние категории</summary>
+            <div id="bottom100"></div>
+        </details>
+        <details ontoggle=updateLikeStats()>
+            <summary>Понравившиеся статьи</summary>
+            <div id="likedPosts"></div>
+        </details>
+    </dialog>
+    <dialog class="modal" id="settingsModal" closedby=any>
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <h2>Настройки</h2><button class="closeButton" aria-label="Закрыть" onclick=settingsModal.close()>X</button>
+        </div>
+        <label>Сохранять данные<input id="setting-storeData" type=checkbox></label>
+        <p>Сохранять ли данные алгоритма локально (данные по-прежнему не покидают ваше устройство). Если отключить, лента будет начинаться с нуля при каждом запуске.</p>
+        <label>Открывать ссылки в русской Википедии<input id="setting-openMainWiki" type=checkbox></label>
+        <p>Статьи подбираются из русской Википедии. Отключите опцию, если хотите открыть исходные страницы из Simple English Wikipedia.</p>
+        <pseudo-label>Тема
+            <radio-picker aria-label="Выбор темы" role="radiogroup">
+                <label><input type="radio" name="theme" id="theme-auto" checked>Авто</label>
+                <label><input type="radio" name="theme" id="theme-light">Светлая</label>
+                <label><input type="radio" name="theme" id="theme-dark">Тёмная</label>
+            </radio-picker>
+        </pseudo-label>
+        <div style="flex:1"></div>
+        <button class="btn-outline" onclick=showAboutModal() style="margin-bottom:8px">О Rukipedia</button>
+        <button class="btn-danger-outline" onclick=resetAlgorithm() style="margin-bottom:8px">Сбросить алгоритм</button>
+        <button class="btn-danger" onclick=resetEverything()>Удалить все данные</button>
+    </dialog>
+    <dialog class="modal" id="aboutModal" closedby=any>
+        <!-- TODO: do not dupe the text manually here -->
+        <div style="display:flex;justify-content:space-between;align-items:baseline">
+            <h2>О Rukipedia</h2><button class="closeButton" aria-label="Закрыть" onclick=aboutModal.close()>X</button>
+        </div>
+        <p><strong>Rukipedia</strong> — лента страниц Википедии на русском языке. Алгоритм рекомендаций работает локально, данные не покидают ваше устройство.</p>
+
+    </dialog>
+    <script type="text/javascript">
+        /* PWA stuff */
+        let installPrompt = null;
+        const installButton = document.querySelector("#install");
+
+        if (/iPad|iPhone|iPod/.test(navigator.userAgent) && !navigator.standalone) {
+            installButton.classList.remove("hidden");
+            installButton.onclick = () => alert("Чтобы установить Rukipedia на iOS, откройте сайт в Safari, нажмите кнопку «Поделиться» и выберите «На экран Домой».");
+        } else if (!window.matchMedia('(display-mode: standalone)').matches && !window.chrome) {
+            installButton.classList.remove("hidden");
+            installButton.onclick = () => alert("Чтобы установить Rukipedia как приложение, откройте сайт в Chrome или используйте установку PWA в вашем браузере.");
+        }
+
+        window.addEventListener("beforeinstallprompt", (event) => {
+            event.preventDefault();
+            installPrompt = event;
+            installButton.classList.remove("hidden");
+        });
+        installButton.addEventListener("click", async () => {
+            if (!installPrompt) {
+                return installButton.classList.add("hidden");
+            }
+            // make sure index is always cached
+            await (await fetch("/")).text();
+            const result = await installPrompt.prompt();
+            console.log(`Install prompt was: ${result.outcome}`);
+            disableInAppInstallPrompt();
+        });
+
+        function disableInAppInstallPrompt() {
+            installPrompt = null;
+            installButton.classList.add("hidden");
+        }
+
+        window.swReg = null;
+        if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.register("/sw.js").then(reg => window.swReg = reg).catch(err => {
+                window.swReg = "err";
+                console.error(`Registration failed with ${err}`);
+            });
+            navigator.serviceWorker.addEventListener('message', event => {
+                if (event.data.event == "downloadProgress")
+                    updateProgress(event.data.data);
+            })
+        } else {
+            window.swReg = "err";
+        }
+    </script>
+    <script type="text/javascript">
+        const pagesArr = [];
+        let noPageMaps = {};
+        const recursiveCache = new Map();
+        let categoryScores = {
+            "given names": -1000,
+            "surnames": -1000,
+        };
+        let seenPosts = [];
+        let likedPosts = [];
+        let likesLen = 0;
+        let timeSpentSession = 0;
+        let timeSpentTotal = 0;
+        let profileName = "По умолчанию";
+
+        let lastSpentTime = Date.now();
+
+        const defaultCategories = ["философия", "психология", "экономика", "литература", "социология", "история", "искусство"];
+        let postsWithoutLike = 0;
+
+        const HTML_VERSION = "1.1.5";
+
+        function loadSettings() {
+            const baseSettings = {
+                storeData: true,
+                openMainWiki: true,
+                dataSize: 1115459,
+                profile: "default",
+                profiles: ["default"],
+                theme: "theme-auto",
+            };
+            const loadedSettings = JSON.parse(localStorage.getItem("xikipedia-settings") ?? '{}');
+            const computedSettings = Object.assign(baseSettings, loadedSettings);
+            document.querySelector(`#${computedSettings.theme}`).checked = true;
+            document.getElementById("setting-storeData").checked = computedSettings.storeData;
+            document.getElementById("setting-openMainWiki").checked = computedSettings.openMainWiki;
+            return computedSettings;
+        }
+
+        function saveSettings() {
+            settings.theme = document.querySelector('[name=theme]:checked')?.id ?? "theme-auto";
+            settings.storeData = document.getElementById("setting-storeData").checked;
+            settings.openMainWiki = document.getElementById("setting-openMainWiki").checked;
+            localStorage.setItem("xikipedia-settings", JSON.stringify(settings));
+
+            document.documentElement.setAttribute("data-theme", settings.theme);
+            const isDark = settings.theme === "theme-dark" || (settings.theme === "theme-auto" && window.matchMedia('(prefers-color-scheme: dark)').matches);
+            document.getElementById('themeColorMeta').content = isDark ? "#15202B" : "#FFF";
+        }
+
+        if (window.matchMedia) {
+            window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+                if (settings && settings.theme === "theme-auto") {
+                    document.getElementById('themeColorMeta').content = e.matches ? "#15202B" : "#FFF";
+                }
+            });
+        }
+
+        function resetAlgorithm() {
+            if (!confirm(`Сбросить алгоритм и статистику в профиле «${profileName}»?`))
+                return;
+            localStorage.removeItem(`xikipedia-profile-${settings.profile}`);
+            loadProfile(settings.profile);
+            document.location.reload();
+        }
+
+        async function resetEverything(autoConfirm) {
+            if (!autoConfirm && !confirm("Точно удалить все данные и настройки?"))
+                return;
+            if (!autoConfirm && window.swReg && window.swReg !== "err") {
+                await (await fetch("/clearHtml")).text();
+                return window.swReg.unregister().then(e => resetEverything(true)).catch(e => resetEverything(true));
+            }
+            settings.profiles.forEach(e => deleteProfile(e));
+            localStorage.removeItem("xikipedia-settings");
+            document.location.reload();
+        }
+
+        const settings = loadSettings();
+
+        const DATA_SIZE = settings.dataSize;
+        const DATA_URL = `smoldata.json?${DATA_SIZE}`;
+
+        const startBtn = document.getElementById("startBtn");
+        const categoryPickList = document.getElementById("categoryPickList");
+        const categorySearch = document.getElementById("categorySearch");
+        const categorySearchInput = categorySearch.querySelector("input");
+        const categorySearchSelect = categorySearch.querySelector("select");
+        const bottomNav = document.querySelector(".bottomNav");
+
+        const profilesModal = document.getElementById("profilesModal");
+        const statsModal = document.getElementById("statsModal");
+        const settingsModal = document.getElementById("settingsModal");
+        const aboutModal = document.getElementById("aboutModal");
+
+        const profilesList = document.getElementById("profilesList");
+        const storeDataWarning = document.getElementById("storeDataWarning");
+
+        settingsModal.querySelectorAll("input").forEach(e => e.onchange = saveSettings);
+
+        categorySearchInput.oninput = () => {
+            const searchText = categorySearchInput.value;
+            if (!searchText.length)
+                return categorySearchSelect.innerText = "";
+            const searchTarget = [...pagesArr.map(e => e.title.toLowerCase()), ...Object.values(noPageMaps).map(e => e.toLowerCase())];
+            let results = searchTarget.filter(e => e.startsWith(searchText.toLowerCase())).slice(0, 100);
+            if (results.length < 100)
+                results = [...results, ...searchTarget.filter(e => e.includes(searchText.toLowerCase()) && !results.includes(e)).slice(0, 100 - results.length)];
+            if (results.length == 100)
+                results.push("...");
+            categorySearchSelect.innerText = "";
+            results.forEach(e => {
+                const option = document.createElement("option");
+                option.innerText = `${e.slice(0, 1).toUpperCase()}${e.slice(1).toLowerCase()}`;
+                option.value = e;
+                categorySearchSelect.appendChild(option);
+            });
+        }
+
+        categorySearchSelect.oninput = () => {
+            if (!categorySearchSelect.value || categorySearchSelect.value == "...")
+                return;
+            addPickableCategory(categorySearchSelect.value, true);
+        }
+
+        function initProfile() {
+            if (!settings.storeData)
+                return false;
+            if (!settings.profiles.length)
+                settings.profiles.push("default");
+            if (!settings.profiles.includes(settings.profile))
+                settings.profile = settings.profiles[0];
+            return loadProfile(settings.profile);
+        }
+
+        function loadProfile(profileId) {
+            settings.profile = profileId;
+            const defaultProfile = {
+                profileName: "По умолчанию",
+                categoryScores: {
+                    "given names": -1000,
+                    "surnames": -1000,
+                },
+                seenPosts: [],
+                likedPosts: [],
+                timeSpentTotal: 0,
+            }
+            const loadedProfile = JSON.parse(localStorage.getItem(`xikipedia-profile-${profileId}`) ?? "{}");
+            const profile = Object.assign(defaultProfile, loadedProfile);
+            categoryScores = profile.categoryScores;
+            seenPosts = profile.seenPosts;
+            likedPosts = profile.likedPosts;
+            timeSpentTotal = profile.timeSpentTotal;
+            profileName = profile.profileName;
+            pagesArr.filter(e => e.seen).forEach(e => e.seen = 0);
+            try {
+                seenPosts.forEach(postId => {
+                    const post = pagesArr.find(e => e.id == postId);
+                    post.seen = post.seen || 0;
+                    post.seen += 1;
+                });
+            } catch { }
+            window.scrollTo(0, 0);
+            document.querySelector(".posts").innerText = "";
+            likesLen = likedPosts.length;
+            saveSettings();
+            saveProfile();
+            return !!seenPosts.length;
+        }
+
+        function saveProfile() {
+            if (!settings.storeData)
+                return;
+            const profile = {
+                profileName,
+                categoryScores,
+                seenPosts,
+                likedPosts,
+                timeSpentTotal,
+            }
+            localStorage.setItem(`xikipedia-profile-${settings.profile}`, JSON.stringify(profile));
+        }
+
+        function addProfile(newProfileName) {
+            const profileId = Math.random().toString(36).slice(2);
+            localStorage.setItem(`xikipedia-profile-${profileId}`, JSON.stringify({ profileName: newProfileName }));
+            settings.profiles.push(profileId);
+            loadProfile(profileId);
+            document.location.reload();
+        }
+
+        function deleteProfile(profileId, skipInit) {
+            localStorage.removeItem(`xikipedia-profile-${profileId}`);
+            settings.profiles = settings.profiles.filter(e => e != profileId);
+            if (profileId != settings.profile || skipInit)
+                return;
+            initProfile();
+        }
+
+        function showProfilesModal() {
+            profilesModal.showModal();
+            storeDataWarning.style.display = settings.storeData ? "none" : "block";
+            profilesList.innerText = "";
+            settings.profiles.forEach(profileId => {
+                const profileName = JSON.parse(localStorage.getItem(`xikipedia-profile-${profileId}`) ?? "{}")?.profileName || profileId;
+                const isCurrentProfile = profileId == settings.profile;
+                const profileEntry = document.createElement("profile-entry");
+                const deleteButton = document.createElement("button");
+                profileEntry.innerText = profileName;
+                if (isCurrentProfile)
+                    profileEntry.classList.add("current");
+                profileEntry.setAttribute("tabindex", "0");
+                profileEntry.setAttribute("role", "button");
+                const loadThisProfile = e => {
+                    settings.profile = profileId;
+                    loadProfile(profileId);
+                    //document.querySelectorAll("profile-entry.current").forEach(x=>x.classList.remove("current"));
+                    //profileEntry.classList.add("current");
+                    profilesModal.close();
+                    showProfilesModal();
+                };
+                profileEntry.onclick = loadThisProfile;
+                profileEntry.onkeydown = e => (e.keyCode == 13 || e.keyCode == 32) ? loadThisProfile(e) : true;
+                deleteButton.innerText = "Удалить";
+                const deleteThisProfile = e => {
+                    e.stopPropagation();
+                    if (confirm(`Удалить профиль «${profileName}»?`)) {
+                        deleteProfile(profileId);
+                        // profileEntry.remove();
+                        profilesModal.close();
+                        showProfilesModal();
+                    }
+                };
+                deleteButton.onclick = deleteThisProfile;
+                deleteButton.onkeydown = e => (e.keyCode == 13 || e.keyCode == 32) ? deleteThisProfile(e) : true;
+                profileEntry.appendChild(deleteButton);
+                profilesList.appendChild(profileEntry);
+            });
+            const addProfileButton = document.createElement("button");
+            addProfileButton.innerText = "Добавить профиль";
+            addProfileButton.onclick = () => {
+                const profileName = prompt("Название профиля");
+                if (profileName && profileName.length) {
+                    addProfile(profileName);
+                    profilesModal.close();
+                    showProfilesModal();
+                }
+            }
+            profilesList.appendChild(addProfileButton);
+        }
+
+        function pluralRu(n, one, few, many) {
+            const abs = Math.abs(n) % 100;
+            const last = abs % 10;
+            if (abs > 10 && abs < 20) return many;
+            if (last > 1 && last < 5) return few;
+            if (last === 1) return one;
+            return many;
+        }
+
+        function textTime(ms) {
+            const h = Math.floor(ms / 1000 / 3600);
+            const m = Math.floor((ms / 1000 / 60) % 60);
+            const s = Math.floor((ms / 1000) % 60);
+            if (h) {
+                return `${h} ${pluralRu(h, 'час', 'часа', 'часов')}, ${m} ${pluralRu(m, 'минута', 'минуты', 'минут')}`;
+            }
+            if (m) {
+                return `${m} ${pluralRu(m, 'минута', 'минуты', 'минут')}`;
+            }
+            return `${s} ${pluralRu(s, 'секунда', 'секунды', 'секунд')}`;
+        }
+
+        let topStatsStale = false;
+        let likeStatsStale = false;
+
+        function updateTopStats() {
+            if (!topStatsStale)
+                return;
+            topStatsStale = false;
+            const sorted = Object.entries(categoryScores).filter(e => e[1]).sort((a, b) => b[1] - a[1]);
+            const top100 = sorted.slice(0, 100);
+            const bottom100 = sorted.slice(sorted.length - 100).reverse();
+            document.getElementById("top100").innerText = top100.map(([k, v]) => `${convertCat(k)}: ${v}`).join("\n");
+            document.getElementById("bottom100").innerText = bottom100.map(([k, v]) => `${convertCat(k)}: ${v}`).join("\n");
+        }
+
+        function updateLikeStats() {
+            if (!likeStatsStale)
+                return;
+            likeStatsStale = false;
+            const likedPostsEl = document.getElementById("likedPosts");
+            likedPostsEl.innerText = "";
+            likedPosts.forEach(postId => {
+                const post = pagesArr.find(e => e.id == postId);
+                const link = document.createElement(post ? "a" : "em");
+                link.classList.add("likedPostEntry");
+                if (post) {
+                    link.innerText = post.title;
+                    link.href = getArticleLink(post.title);
+                } else {
+                    link.innerText = `Неизвестная статья (id: ${postId})`;
+                }
+                likedPostsEl.appendChild(link);
+            });
+        }
+
+        function showStatsModal() {
+            statsModal.showModal();
+            topStatsStale = true;
+            likeStatsStale = true;
+            document.getElementById("generalStats").innerText = `Прокручено статей (всего): ${seenPosts.length}\nПрокручено статей (за сессию): ${seenPosts.length - likesLen}\nВремя в приложении (всего): ${textTime(timeSpentTotal)}\nВремя в приложении (за сессию): ${textTime(timeSpentSession)}`;
+            document.querySelectorAll("#statsModal details").forEach(e => e.open = false);
+        }
+
+        function showSettingsModal() {
+            settingsModal.showModal();
+        }
+
+        function showAboutModal() {
+            aboutModal.showModal();
+        }
+
+        //const MAX_DEPTH = 10;
+        function recursiveCategories(subCategories, categories, depth) {
+            const allCategories = new Set(categories);
+            categories.forEach(e => {
+                const cat = e?.toLowerCase?.();
+                if (!cat) return [];
+                const subs = (subCategories[cat] ?? []);
+                if (!subs.length)
+                    return;
+                let cacheValue = recursiveCache.get(cat);
+                if (!cacheValue) {
+                    recursiveCache.set(cat, -1);
+                    cacheValue = recursiveCategories(subCategories, subs, depth + 1);
+                    recursiveCache.set(cat, cacheValue);
+                } else if (cacheValue == -1) {
+                    recursiveCache.set(cat, []);
+                    cacheValue = recursiveCategories(subCategories, subs, depth + 1);
+                    recursiveCache.set(cat, cacheValue);
+                }
+                allCategories.add(...subs);
+                allCategories.add(...cacheValue);
+            });
+            return new Set([...allCategories].map(e => e?.toLowerCase?.() || e));
+        }
+
+        function convertCat(cat) {
+            if (cat.startsWith("p:")) {
+                cat = cat.slice(2);
+                return pagesArr.find(e => e.id == cat)?.title ?? noPageMaps[cat] ?? cat;
+            }
+            return cat;
+        }
+
+        function engagePost(post, amount) {
+            post.allCategories.forEach(e => categoryScores[e] = (categoryScores[e] ?? 0) + amount);
+            return amount;
+        }
+
+        function showPic(imgName) {
+            const fullImg = document.createElement("img");
+            fullImg.src = `https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file/${imgName.replace(/ /g, '_')}`;
+            fullImg.popover = "auto";
+            fullImg.classList.add("fullImg");
+            document.body.appendChild(fullImg);
+            fullImg.showPopover();
+            fullImg.ontoggle = (e) => e.newState === "open" || fullImg.remove();
+            fullImg.onclick = fullImg.hidePopover();
+        }
+
+        function getArticleLink(articleTitle) {
+            return `https://ru.wikipedia.org/wiki/${articleTitle.replace(/ /g, '_')}`;
+        }
+
+        function createNextPost() {
+            const nextPost = getNextPost();
+            const postDiv = document.createElement("article");
+            const postTitle = document.createElement("h1");
+            const postP = document.createElement("p");
+            const postYes = document.createElement("button");
+            postDiv.classList.add("post");
+            postDiv.onclick = () => {
+                window.open(getArticleLink(nextPost.title));
+                if (!postDiv.dataset.engaged)
+                    postDiv.dataset.engaged = engagePost(nextPost, 75);
+            };
+            postTitle.innerText = nextPost.title;
+            postP.innerText = nextPost.text;
+            postYes.innerText = "Нравится";
+            postYes.onclick = (e) => {
+                if (!postYes.dataset.liked) {
+                    postYes.dataset.liked = true;
+                    likedPosts.push(nextPost.id);
+                }
+                if (!postYes.dataset.engaged)
+                    postYes.dataset.engaged = engagePost(nextPost, 50 + postsWithoutLike * 4);
+                postsWithoutLike = 0;
+                setTimeout(saveProfile, 100);
+                e.stopPropagation();
+            };
+            postDiv.appendChild(postTitle);
+            postDiv.appendChild(postP);
+            if (nextPost.thumb) {
+                const postImg = document.createElement("img");
+                postImg.src = `https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file/${nextPost.thumb.replace(/ /g, '_')}&width=512`;
+                postImg.classList.add("media");
+                postImg.loading = "eager";
+                postImg.onerror = () => postImg.remove();
+                postImg.onclick = (e) => {
+                    showPic(nextPost.thumb);
+                    if (!postImg.dataset.engaged)
+                        postImg.dataset.engaged = engagePost(nextPost, 100);
+                    e.stopPropagation();
+                };
+                postDiv.appendChild(postImg);
+            }
+            postDiv.appendChild(postYes);
+            //nextPost.allCategories.forEach(e => categoryScores[e] -= 1);
+            engagePost(nextPost, -5);
+            postsWithoutLike++;
+            document.querySelector(".posts").appendChild(postDiv);
+        }
+
+        function getNextPost() {
+            const potentialPosts = [...Array(10000)].map(e => pagesArr[Math.floor(Math.random() * pagesArr.length)]).map(post => {
+                const initialScore = (post.thumb ? 5 : 0) + (3 ** (post.seen ?? 0) - 1) * -50000;
+                const postScore = [...post.allCategories].reduce((sum, cat) => sum + (categoryScores[cat] ?? 0), initialScore);
+                // intentionally do this to the original obj instance
+                post.score = postScore;
+                return post;
+            });
+
+            let highestScore = -Infinity;
+            let bestPost = potentialPosts[0];
+
+            if (Math.random() < 0.4) {
+                const minScore = Math.min(...potentialPosts.map(e => e.score));
+                const maxScore = potentialPosts.reduce((sum, post) => sum + post.score - minScore, 0);
+                const targetScore = Math.random() * maxScore;
+                let scoreCount = 0;
+
+                while (scoreCount < targetScore && potentialPosts.length) {
+                    const potentialPost = potentialPosts.pop();
+                    bestPost = potentialPost;
+                    scoreCount += potentialPost.score - minScore;
+                }
+            } else if (Math.random() > 0.3)
+                potentialPosts.forEach(post => {
+                    if (post.score > highestScore) {
+                        bestPost = post;
+                        highestScore = post.score;
+                    }
+                });
+            bestPost.seen = (bestPost.seen ?? 0) + 1;
+            seenPosts.push(bestPost.id);
+            const timeSpent = Math.min(10000, Date.now() - lastSpentTime);
+            lastSpentTime = Date.now();
+            timeSpentTotal += timeSpent;
+            timeSpentSession += timeSpent;
+            return bestPost;
+        }
+
+        function render() {
+            if (document.documentElement.scrollHeight < scrollY + innerHeight + 1500)
+                createNextPost();
+            requestAnimationFrame(render);
+        }
+
+        function addPickableCategory(cat, checked) {
+            if (document.querySelector(`.categoryPicker input[data-category="${cat.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`))
+                return;
+            const picker = document.createElement("label");
+            const check = document.createElement("input");
+            check.type = "checkbox";
+            picker.innerText = `${cat.slice(0, 1).toUpperCase()}${cat.slice(1).toLowerCase()}`;
+            picker.appendChild(check);
+            picker.classList.add("categoryPicker");
+            check.dataset.category = cat;
+            if (checked)
+                check.checked = true;
+            categoryPickList.appendChild(picker);
+        }
+
+        async function* streamToAsyncIterable(stream) {
+            const reader = stream.getReader()
+            try {
+                while (true) {
+                    const { done, value } = await reader.read()
+                    if (done) return
+                    yield value
+                }
+            } finally {
+                reader.releaseLock()
+            }
+        }
+
+        let lastBytesProgress = 0;
+        function updateProgress(bytesProgress) {
+            if (Math.floor(lastBytesProgress / DATA_SIZE * 100) < Math.floor(bytesProgress / DATA_SIZE * 100)) {
+                loadStatus(`${Math.floor(bytesProgress / DATA_SIZE * 100)}% из 34 МБ загружено`)
+                lastBytesProgress = bytesProgress;
+            }
+        }
+
+        async function getFileWithProgress(url) {
+            startBtn.innerText = `Rukipedia загружается...`;
+            try {
+                const resp = await fetch(url.split("?")[0], { cache: "no-store" });
+                const json = await resp.json();
+                return json;
+            } catch (e) {
+                console.error(e);
+                startBtn.innerText = "Ошибка загрузки данных.";
+                throw e;
+            }
+        }
+
+        async function checkVersionAsync() {
+            try {
+                const versionInfo = await (await fetch("version.json", { cache: "no-store" })).json();
+                if (versionInfo.html != HTML_VERSION) {
+                    if (window.swReg) {
+                        const res = await (await fetch("/clearHtml")).text();
+                        console.log(res);
+                    }
+                    document.location.reload();
+                    // || versionInfo.sw != settings.swVer
+                }
+                if (window.swReg) {
+                    const swVer = await (await fetch("/swVer")).text();
+                    if (versionInfo.sw != swVer) {
+                        await window.swReg.update();
+                        document.location.reload();
+                    }
+                }
+                if (settings.dataSize != versionInfo.simple) {
+                    // todo: handle updating data but only upon user request
+                }
+            } catch (e) {
+                console.error("Couldn't check versions", e);
+            }
+        }
+
+        function loadStatus(text) {
+            startBtn.innerText = `Rukipedia загружается... (${text})`;
+            if (loading)
+                loading.innerText = `Загрузка...\n(${text})`;
+        }
+
+        let downloadFinished = false;
+        async function main() {
+            if (/iPad|iPhone|iPod/.test(navigator.userAgent))
+                document.getElementById("iosmessage").style.display = "block";
+            loadStatus("загружаем профиль");
+            const hasProfile = initProfile();
+            if (hasProfile)
+                startScreen.style.display = "none";
+            else
+                startScreen.showPopover();
+            bottomNav.inert = true;
+            defaultCategories.forEach(e => addPickableCategory(e));
+            loadStatus("ожидаем сервис-воркер (до 5 сек)");
+            for (let i = 0; i < 500; i++) {
+                if (window.swReg && (swReg == "err" || window.swReg?.active)) break;
+                await new Promise(r => setTimeout(r, 10));
+            }
+            checkVersionAsync();
+            loadStatus("загружаем данные");
+            //setTimeout(()=>downloadFinished||loadStatus("this might take a minute on some connections"),5000)
+            //const smoldata = await (await fetch("smoldata.json")).json();
+            const smoldata = await getFileWithProgress(DATA_URL);
+            downloadFinished = true;
+
+            const subCategories = smoldata.subCategories;
+            noPageMaps = smoldata.noPageMaps;
+            delete smoldata.subCategories;
+            delete smoldata.noPageMaps;
+
+            let i = 0;
+            const wikiLen = smoldata.pages.length;
+            console.log(wikiLen);
+            const loading = document.querySelector("#loading");
+            let lastFrame = Date.now();
+            while (smoldata.pages.length) {
+                const e = smoldata.pages.pop();
+                const tempPage = { title: e[0], id: e[1], text: e[2], thumb: e[3], categories: e[4], links: e[5] };
+                if (i % 1000 == 0 && Date.now() - lastFrame > 20) {
+                    loadStatus(`${(i / wikiLen * 100).toFixed(0)}%`);
+                    await new Promise(e => requestAnimationFrame(e));
+                }
+                i++;
+                //tempPage.allCategories = [...recursiveCategories(subCategories, [...tempPage.categories], 0), `p:${tempPage.id}`, ...tempPage.links.map(e=>`p:${e}`)];
+                tempPage.allCategories = new Set(recursiveCategories(subCategories, [...tempPage.categories], 0));
+                tempPage.allCategories.add(`p:${tempPage.id}`);
+                tempPage.allCategories.add(...tempPage.links.map(e => `p:${e}`));
+                pagesArr.push(tempPage);
+            }
+            loadStatus("готово");
+            loading.remove();
+            startBtn.removeAttribute("disabled");
+            categorySearchInput.removeAttribute("disabled");
+            startBtn.innerText = "Мне есть 18 лет. Продолжить.";
+            startBtn.onclick = () => {
+                bottomNav.inert = false;
+                document.querySelectorAll(".categoryPicker>input:checked").forEach(e => categoryScores[e.dataset.category] = defaultCategories.includes(e.dataset.category) ? 1000 : 5000);
+                document.querySelectorAll(".categoryPicker>input:checked").forEach(e => {
+                    if (defaultCategories.includes(e.dataset.category)) return;
+                    const page = pagesArr.find(x => x.title.toLowerCase() == e.dataset.category);
+                    if (page)
+                        engagePost(page, 100);
+                });
+                startScreen.hidePopover();
+                startScreen.remove();
+                setTimeout(saveProfile, 100);
+                requestAnimationFrame(render);
+            }
+            initProfile();
+            if (hasProfile) {
+                bottomNav.inert = false;
+                startScreen.remove();
+                setTimeout(saveProfile, 100);
+                requestAnimationFrame(render);
+            }
+        }
+
+
+        window.onload = main;
+    </script>
+</body>
+
+</html>
+
+
+
+
+
+
