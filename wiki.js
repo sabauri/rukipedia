@@ -4,6 +4,42 @@ const WIKI = "https://ru.wikipedia.org";
 const API = WIKI + "/w/api.php";
 const articleCache = new Map();
 
+const originPrefix = /^(?:(?:от|из|с|через|калька с|мн\. ч\.|ед\. ч\.)\s+)+/iu;
+const languageAbbreviation = /^(?:(?:др|древн|ст|церк)\.[\s‐‑–-]*)?(?:лат|греч|англ|итал|франц|фр|нем|исп|испан|порт|нидерл|голл|араб|евр|ивр|санскр|кит|яп|япон|перс|тур|рус|слав|арм|пол|укр|старофр|кор|швед|норв)\.(?=\s|[:,—]|$)/iu;
+const languageName = /^(?:древнегреческ|древнееврейск|старофранцузск|латинск|греческ|английск|французск|немецк|арабск)(?:ого|ой|ом)\s/iu;
+const originPhrase = /^(?:букв\.|буквально|дословно|(?:происходит|произошло|образовано) от)(?=\s|[:—]|$)/iu;
+const contextAfterOrigin = /[,;]\s*(?=(?:\d{1,2}\s+[а-яё]+\s+)?(?:[12]\d{3})\b|(?:в миру|при рождении|настоящее имя)\s*[—–:])/iu;
+
+function isWordOrigin(note) {
+    const qualifier = originPrefix.exec(note)?.[0] || "";
+    const term = note.slice(qualifier.length);
+    return languageAbbreviation.test(term) || originPhrase.test(term) ||
+        (qualifier.length > 0 && languageName.test(term));
+}
+
+export function articlePreview(text) {
+    let preview = "";
+    let cursor = 0;
+    let start = 0;
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+        if (text[i] === "(") {
+            if (depth++ === 0) start = i;
+        } else if (text[i] === ")" && depth > 0 && --depth === 0) {
+            const note = text.slice(start + 1, i).trim();
+            if (!isWordOrigin(note)) continue;
+            const context = contextAfterOrigin.exec(note);
+            preview += text.slice(cursor, start);
+            if (context) preview += "(" + note.slice(context.index + context[0].length) + ")";
+            cursor = i + 1;
+        }
+    }
+    const truncatedOrigin = depth > 0 && isWordOrigin(text.slice(start + 1).trimStart());
+    if (!cursor && !truncatedOrigin) return text;
+    return (preview + text.slice(cursor, truncatedOrigin ? start : text.length))
+        .replace(/ {2,}/g, " ").replace(/ +([,.;:!?])/g, "$1").trim();
+}
+
 export function wikiLink(title) {
     return WIKI + "/wiki/" + encodeURIComponent(title.replaceAll(" ", "_"));
 }
