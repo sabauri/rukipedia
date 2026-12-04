@@ -1,4 +1,4 @@
-const VERSION = "2.2.0";
+const VERSION = "2.2.1";
 const SCOPE = self.registration.scope;
 const SHELL = "rukipedia-shell-" + VERSION;
 const DATA = "rukipedia-catalog-2.0.0";
