@@ -1,0 +1,788 @@
+import { Recommendations, adjustInterest, migrateScores, normalize, prepareArticle } from "./recommendations.js";
+import { fetchArticle, fetchThumbnails, formatArticle, searchWiki, wikiDestination, wikiLink, wikimediaImage } from "./wiki.js";
+
+const $ = id => document.getElementById(id);
+const SETTINGS_KEY = "xikipedia-settings";
+const PROFILE_PREFIX = "xikipedia-profile-";
+const MAX_HISTORY = 5000;
+const settings = { storeData: true, onlineFeed: true, profile: "default", profiles: ["default"], theme: "theme-auto",
+    ...readStorage(SETTINGS_KEY) };
+if (!Array.isArray(settings.profiles)) settings.profiles = ["default"];
+if (!settings.profiles.includes(settings.profile)) settings.profiles.push(settings.profile);
+
+const catalog = new Recommendations();
+const cards = $("cards");
+const more = $("more-button");
+const status = $("view-status");
+const reader = $("reader");
+const readerScroll = $("reader-scroll");
+const articleText = $("article-text");
+const themePreference = matchMedia("(prefers-color-scheme: dark)");
+const onlineOffsets = new Map();
+const opened = new Set();
+const readerPositions = new Map();
+let topics = [];
+let topicMap = new Map();
+let profile = loadProfile();
+let view = "feed";
+let feedFilter = "";
+let session = { shown: new Set(), recent: [], batches: 0 };
+let saveTimer;
+let catalogReady = false;
+let legacyPromise;
+let legacyLoaded = false;
+let readerRequest;
+let readerArticle;
+let readerLocation = "";
+let readerTimer;
+let searchRequest;
+let searchTimer;
+let onlineRequest;
+let installPrompt;
+let lastVisibleAt = Date.now();
+
+function readStorage(key) {
+    try {
+        return JSON.parse(localStorage.getItem(key) || "{}") || {};
+    } catch {
+        return {};
+    }
+}
+
+function writeStorage(key, value) {
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch { }
+}
+
+function loadProfile() {
+    const data = settings.storeData ? readStorage(PROFILE_PREFIX + settings.profile) : {};
+    const ageDays = Math.min(60, Math.max(0, (Date.now() - (data.signalsUpdated || Date.now())) / 86_400_000));
+    const decay = 0.96 ** ageDays;
+    const scores = data.signals || migrateScores(data.categoryScores);
+    return {
+        name: data.profileName || "По умолчанию",
+        interests: Array.isArray(data.interests) ? data.interests : [],
+        signals: Object.assign(Object.create(null), Object.fromEntries(Object.entries(scores)
+            .filter(([, value]) => Number.isFinite(value)).map(([key, value]) => [key, value * decay])
+            .filter(([, value]) => Math.abs(value) >= 0.015))),
+        seen: new Set(Array.isArray(data.seenPosts) ? data.seenPosts.map(Number).slice(-MAX_HISTORY) : []),
+        saved: new Set(Array.isArray(data.likedPosts) ? data.likedPosts.map(Number) : []),
+        hidden: new Set(Array.isArray(data.hiddenPosts) ? data.hiddenPosts.map(Number).slice(-MAX_HISTORY) : []),
+        read: new Set(Array.isArray(data.readPosts) ? data.readPosts.map(Number).slice(-MAX_HISTORY) : []),
+        savedRows: data.savedRows || {},
+        time: data.timeSpentTotal || 0,
+    };
+}
+
+function saveProfile() {
+    clearTimeout(saveTimer);
+    if (!settings.storeData) return;
+    writeStorage(PROFILE_PREFIX + settings.profile, {
+        profileName: profile.name, interests: profile.interests, signals: profile.signals, signalsUpdated: Date.now(),
+        seenPosts: [...profile.seen], likedPosts: [...profile.saved], hiddenPosts: [...profile.hidden],
+        readPosts: [...profile.read], savedRows: profile.savedRows, timeSpentTotal: profile.time,
+    });
+}
+
+function queueSave() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveProfile, 250);
+}
+
+function addBounded(set, value) {
+    set.add(value);
+    if (set.size > MAX_HISTORY) set.delete(set.values().next().value);
+}
+
+function recordTime() {
+    if (lastVisibleAt) profile.time += Date.now() - lastVisibleAt;
+    lastVisibleAt = document.hidden ? 0 : Date.now();
+}
+
+function applySettings() {
+    document.documentElement.dataset.theme = settings.theme;
+    const dark = settings.theme === "theme-dark" || (settings.theme === "theme-auto" && themePreference.matches);
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#171f1b" : "#f5f4ed";
+}
+applySettings();
+themePreference.addEventListener("change", applySettings);
+document.addEventListener("visibilitychange", () => { recordTime(); saveProfile(); });
+window.addEventListener("pagehide", () => { recordTime(); saveProfile(); });
+
+function articleHash(title, section = "") {
+    const params = new URLSearchParams({ article: title });
+    if (section) params.set("section", section);
+    return "#" + params;
+}
+
+function setPicture(card, source, priority = false) {
+    const picture = card.querySelector(".card-image");
+    const image = picture.querySelector("img");
+    image.addEventListener("error", () => { picture.hidden = true; }, { once: true });
+    if (priority) {
+        image.loading = "eager";
+        image.fetchPriority = "high";
+    }
+    image.src = source;
+    picture.hidden = false;
+}
+
+const thumbnailObserver = new IntersectionObserver(async entries => {
+    const visible = entries.filter(entry => entry.isIntersecting).map(entry => entry.target);
+    if (!visible.length || !navigator.onLine) return;
+    visible.forEach(card => thumbnailObserver.unobserve(card));
+    for (let i = 0; i < visible.length; i += 20) {
+        const batch = visible.slice(i, i + 20);
+        try {
+            const images = await fetchThumbnails([...new Set(batch.map(card => Number(card.dataset.id)))]);
+            for (const card of batch) {
+                const article = catalog.articles.get(Number(card.dataset.id));
+                const image = images.get(article?.id);
+                if (image) {
+                    article.image = image;
+                    if (card.isConnected) setPicture(card, image);
+                }
+            }
+        } catch { }
+    }
+}, { rootMargin: "150px 0px" });
+
+function renderSaveButton(button, article) {
+    const saved = profile.saved.has(article.id);
+    button.setAttribute("aria-pressed", saved);
+    button.querySelector(".save-icon").textContent = saved ? "★" : "☆";
+    button.querySelector(".save-label").textContent = saved ? "В избранном" : "В избранное";
+}
+
+function toggleSaved(article) {
+    if (profile.saved.delete(article.id)) {
+        delete profile.savedRows[article.id];
+        adjustInterest(profile, article, -2.8);
+    } else {
+        profile.saved.add(article.id);
+        profile.savedRows[article.id] = [
+            article.title, article.id, article.text, article.thumb, article.keys, [], article.topicKeys, article.image,
+        ];
+        adjustInterest(profile, article, 2.8);
+    }
+    queueSave();
+    for (const card of cards.querySelectorAll(`[data-id="${article.id}"]`)) {
+        renderSaveButton(card.querySelector(".save-button"), article);
+    }
+    if (readerArticle?.id === article.id) renderSaveButton($("reader-save"), article);
+    if (view === "saved" && !profile.saved.has(article.id)) showSaved();
+}
+
+function overviewOf(article) {
+    return article.topicKeys.map(key => topicMap.get(key)).find(Boolean);
+}
+
+const seenObserver = new IntersectionObserver(entries => {
+    if (document.hidden || reader.open || view !== "feed") return;
+    for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        seenObserver.unobserve(entry.target);
+        const id = Number(entry.target.dataset.id);
+        if (!profile.seen.has(id)) {
+            addBounded(profile.seen, id);
+            queueSave();
+        }
+    }
+}, { threshold: 0.5 });
+
+function cardFor(article, priority = false) {
+    const card = $("card-template").content.firstElementChild.cloneNode(true);
+    card.dataset.id = article.id;
+    const title = card.querySelector(".card-link");
+    const picture = card.querySelector(".card-image");
+    for (const link of [title, picture]) {
+        link.href = articleHash(article.title);
+        link.dataset.article = article.title;
+    }
+    title.textContent = article.title;
+    const topic = feedFilter && feedFilter !== "discover" && article.topicKeys.includes(feedFilter)
+        ? topicMap.get(feedFilter) : overviewOf(article);
+    card.querySelector(".card-topic").textContent = topic?.label || "Википедия";
+    card.querySelector(".card-excerpt").textContent = article.text;
+    const source = wikimediaImage(article.image);
+    if (source) setPicture(card, source, priority);
+    else if (article.thumb) thumbnailObserver.observe(card);
+    const save = card.querySelector(".save-button");
+    renderSaveButton(save, article);
+    save.addEventListener("click", () => toggleSaved(article));
+    const hide = card.querySelector(".hide-button");
+    hide.hidden = view !== "feed";
+    hide.addEventListener("click", () => {
+        adjustInterest(profile, article, -4.5);
+        addBounded(profile.hidden, article.id);
+        seenObserver.unobserve(card);
+        thumbnailObserver.unobserve(card);
+        const next = card.nextElementSibling?.querySelector(".card-link");
+        card.remove();
+        if (!cards.childElementCount) appendBatch();
+        (next || cards.querySelector(".card-link") || more).focus({ preventScroll: true });
+        queueSave();
+    });
+    if (view === "feed") seenObserver.observe(card);
+    return card;
+}
+
+function setCards(articles) {
+    seenObserver.disconnect();
+    thumbnailObserver.disconnect();
+    cards.replaceChildren(...articles.map((article, index) => cardFor(article, index === 0)));
+}
+
+function resetFeed() {
+    session = { shown: new Set(), recent: [], batches: 0 };
+    setCards([]);
+    renderTopics();
+    appendBatch();
+}
+
+function appendBatch() {
+    if (view !== "feed" || !catalogReady) return;
+    const batch = [];
+    for (let i = 0; i < 7; i++) {
+        const article = catalog.next(profile, session, feedFilter);
+        if (!article) break;
+        session.shown.add(article.id);
+        session.recent.push(overviewOf(article)?.key);
+        if (session.recent.length > 4) session.recent.shift();
+        batch.push(cardFor(article, i === 0 && !cards.childElementCount));
+    }
+    cards.append(...batch);
+    const exhausted = batch.length < 7;
+    status.textContent = cards.childElementCount ? "" : "Пока нет статей по этой теме.";
+    if (exhausted && !legacyLoaded) loadLegacy();
+    more.hidden = exhausted;
+    if (!exhausted) {
+        session.batches++;
+        if (session.batches % 3 === 1) expandFeed();
+    } else if (feedFilter && feedFilter !== "discover") {
+        expandFeed();
+    }
+}
+
+new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting) && !more.hidden && !reader.open && !document.querySelector(".panel[open]")) {
+        appendBatch();
+    }
+}, { rootMargin: "150px 0px" }).observe(more);
+
+more.addEventListener("click", appendBatch);
+
+function renderTopics() {
+    const nav = $("topic-nav");
+    const offset = nav.scrollLeft;
+    const options = [["", "Для вас"], ["discover", "Обзор"], ...topics.map(topic => [topic.key, topic.label])];
+    nav.replaceChildren(...options.map(([key, label]) => {
+        const button = document.createElement("button");
+        button.className = "topic-button";
+        button.type = "button";
+        button.textContent = label;
+        button.setAttribute("aria-pressed", view === "feed" && feedFilter === key);
+        button.addEventListener("click", () => {
+            if (view === "feed" && feedFilter === key) return;
+            feedFilter = key;
+            setView("feed", true);
+            [...nav.children].find(entry => entry.getAttribute("aria-pressed") === "true")?.focus({ preventScroll: true });
+        });
+        return button;
+    }));
+    nav.scrollLeft = offset;
+}
+
+function setView(next, top = false) {
+    view = next;
+    clearTimeout(searchTimer);
+    searchRequest?.abort();
+    if (onlineRequest) {
+        onlineRequest.abort();
+        onlineRequest = null;
+    }
+    for (const button of document.querySelectorAll(".navigation [data-view]")) {
+        if (button.dataset.view === next) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+    }
+    $("search-form").hidden = next !== "search";
+    more.hidden = true;
+    const heading = $("view-title");
+    const description = $("view-description");
+    if (next === "feed") {
+        heading.textContent = (feedFilter === "discover" ? "Обзор" : topicMap.get(feedFilter)?.label) || "Для вас";
+        description.textContent = feedFilter === "discover" ? "Статьи из разных областей."
+            : feedFilter ? "" : "Статьи из русской Википедии по вашим интересам.";
+        description.hidden = !description.textContent;
+        resetFeed();
+        if (!catalogReady) status.textContent = "Загружаем каталог…";
+    } else {
+        renderTopics();
+        heading.textContent = next === "search" ? "Поиск" : "Избранное";
+        description.textContent = next === "search" ? "Поиск по русской Википедии." : "";
+        description.hidden = !description.textContent;
+        if (next === "search") performSearch();
+        else showSaved();
+    }
+    if (top) window.scrollTo(0, 0);
+}
+
+function showSaved() {
+    const saved = [...profile.saved].reverse().map(id => {
+        if (catalog.articles.has(id)) return catalog.articles.get(id);
+        const row = profile.savedRows[id];
+        return row ? prepareArticle(row, topics) : null;
+    }).filter(Boolean);
+    setCards(saved);
+    status.textContent = saved.length ? "" : profile.saved.size && !legacyLoaded
+        ? "Загружаем избранное…" : "Здесь будут статьи, которые вы добавите в избранное.";
+    if (saved.length < profile.saved.size && !legacyLoaded) loadLegacy();
+}
+
+function addResults(rows, topic) {
+    return rows.map(row => {
+        const article = catalog.add(prepareArticle(row, topics));
+        catalog.assignTopic(article, topic);
+        return article;
+    });
+}
+
+function updateCatalogNote() {
+    $("catalog-note").textContent = catalog.all.length
+        ? `${catalog.all.length.toLocaleString("ru-RU")} статей в каталоге` : "";
+}
+
+async function performSearch() {
+    searchRequest?.abort();
+    const query = $("search-input").value.trim();
+    if (!query) {
+        setCards([]);
+        status.textContent = "Введите название или ключевое слово.";
+        return;
+    }
+    const local = catalog.search(query);
+    setCards(local);
+    status.textContent = local.length ? "" : "Ищем статьи…";
+    const controller = new AbortController();
+    searchRequest = controller;
+    try {
+        const online = addResults(await searchWiki(query, { signal: controller.signal }));
+        if (controller.signal.aborted || view !== "search") return;
+        const results = [...new Map([...online, ...local].map(article => [article.id, article])).values()];
+        setCards(results);
+        status.textContent = results.length ? "" : "Статей по этому запросу не найдено.";
+        updateCatalogNote();
+    } catch {
+        if (controller.signal.aborted || view !== "search") return;
+        if (!local.length && !legacyLoaded) {
+            await loadLegacy();
+            if (controller.signal.aborted || view !== "search") return;
+            setCards(catalog.search(query));
+        }
+        status.textContent = cards.childElementCount ? "" : "Поиск в Википедии недоступен. Попробуйте ещё раз.";
+    }
+}
+
+$("search-form").addEventListener("submit", event => {
+    event.preventDefault();
+    clearTimeout(searchTimer);
+    performSearch();
+});
+$("search-input").addEventListener("input", () => {
+    clearTimeout(searchTimer);
+    searchRequest?.abort();
+    searchTimer = setTimeout(performSearch, 350);
+});
+
+async function expandFeed() {
+    if (!settings.onlineFeed || !navigator.onLine || onlineRequest || !topics.length) return;
+    const preferred = topics.filter(topic => profile.interests.includes(topic.key));
+    const pool = preferred.length && feedFilter !== "discover" ? preferred : topics;
+    const topic = topicMap.get(feedFilter) || pool[Math.floor(Math.random() * pool.length)];
+    const offset = onlineOffsets.get(topic.key) ?? 96;
+    if (offset >= 480) return;
+    const controller = new AbortController();
+    onlineRequest = controller;
+    try {
+        const query = "articletopic:" + topic.wiki + (topic.query ? " " + topic.query : "");
+        const rows = await searchWiki(query, { signal: controller.signal, offset, browse: true });
+        if (controller.signal.aborted) return;
+        const previousSize = catalog.all.length;
+        addResults(rows, topic.key);
+        onlineOffsets.set(topic.key, rows.length ? offset + 16 : 480);
+        updateCatalogNote();
+        if (catalog.all.length > previousSize && view === "feed" && more.hidden &&
+            (!feedFilter || feedFilter === "discover" || feedFilter === topic.key)) appendBatch();
+    } catch {
+        // The bundled catalog remains available when Wikipedia is unreachable.
+    } finally {
+        if (onlineRequest === controller) onlineRequest = null;
+    }
+}
+
+async function getJSON(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw new Error(path + ": " + response.status);
+    return response.json();
+}
+
+function loadLegacy() {
+    if (legacyPromise) return legacyPromise;
+    legacyPromise = (async () => {
+        const { pages } = await getJSON("smoldata.json");
+        for (let i = 0; i < pages.length; i += 500) {
+            addResults(pages.slice(i, i + 500));
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        legacyLoaded = true;
+        updateCatalogNote();
+        if (view === "saved") showSaved();
+        if (view === "feed" && more.hidden) appendBatch();
+    })().catch(() => {
+        legacyPromise = null;
+    });
+    return legacyPromise;
+}
+
+function sectionKey(value) {
+    try {
+        return decodeURIComponent(value);
+    } catch {
+        return value;
+    }
+}
+
+function scrollToSection(section) {
+    if (!section) return;
+    for (const node of articleText.querySelectorAll("[id]")) {
+        if (node.id === section) {
+            node.scrollIntoView({ block: "start" });
+            return;
+        }
+    }
+}
+
+function openArticle(title, section = "") {
+    if ($("settings-dialog").open) $("settings-dialog").close();
+    history.pushState({ readerDepth: (history.state?.readerDepth || 0) + 1 }, "", articleHash(title, section));
+    syncReader();
+}
+
+function closeArticle() {
+    if (history.state?.readerDepth) history.back();
+    else {
+        history.replaceState(null, "", location.pathname + location.search);
+        syncReader();
+    }
+}
+
+function renderSections(sections) {
+    const list = $("section-list");
+    list.replaceChildren(...sections.map(section => {
+        const item = document.createElement("li");
+        if (section.toclevel > 1) item.className = "subsection";
+        const link = document.createElement("a");
+        link.href = "#" + encodeURIComponent(section.linkAnchor || section.anchor);
+        const label = new DOMParser().parseFromString(section.line, "text/html").body.textContent;
+        link.textContent = label;
+        item.append(link);
+        return item;
+    }));
+    $("article-contents").hidden = !sections.length;
+    $("article-contents").open = false;
+}
+
+async function syncReader() {
+    readerRequest?.abort();
+    clearTimeout(readerTimer);
+    if (reader.open && readerLocation) {
+        if (readerPositions.size === 50) readerPositions.delete(readerPositions.keys().next().value);
+        readerPositions.set(readerLocation, readerScroll.scrollTop);
+    }
+    readerLocation = location.hash;
+    const params = new URLSearchParams(location.hash.slice(1));
+    const title = params.get("article");
+    if (!title) {
+        if (reader.open) reader.close();
+        readerArticle = null;
+        return;
+    }
+    const controller = new AbortController();
+    readerRequest = controller;
+    const startedProfile = profile;
+    const known = catalog.search(title, 1).find(article => article.searchable === normalize(title));
+    readerArticle = known || null;
+    $("article-title").textContent = title;
+    $("article-source").href = wikiLink(title);
+    $("reader-status").textContent = "Загружаем статью…";
+    $("reader-retry").hidden = true;
+    $("article-contents").hidden = true;
+    $("article-credit").hidden = true;
+    $("reader-save").hidden = !known;
+    if (known) renderSaveButton($("reader-save"), known);
+    articleText.replaceChildren();
+    if (!reader.open) reader.showModal();
+    readerScroll.scrollTop = 0;
+    try {
+        const article = await fetchArticle(title, controller.signal);
+        if (controller.signal.aborted) return;
+        const content = formatArticle(article);
+        const extract = content.querySelector("p")?.textContent.trim().slice(0, 600) || "";
+        readerArticle = catalog.articles.get(article.pageid) || catalog.add(
+            prepareArticle([article.title, article.pageid, extract, null, [], []], topics));
+        $("article-title").textContent = article.title;
+        $("article-source").href = wikiLink(article.title);
+        $("article-revision").href = article.revid
+            ? "https://ru.wikipedia.org/w/index.php?oldid=" + article.revid : wikiLink(article.title);
+        $("reader-status").textContent = "";
+        articleText.replaceChildren(content);
+        renderSections(article.sections || []);
+        $("article-credit").hidden = false;
+        $("reader-save").hidden = false;
+        renderSaveButton($("reader-save"), readerArticle);
+        requestAnimationFrame(() => {
+            if (controller.signal.aborted) return;
+            const previousOffset = readerPositions.get(readerLocation);
+            if (previousOffset) readerScroll.scrollTop = previousOffset;
+            else scrollToSection(params.get("section"));
+        });
+        if (known && !opened.has(known.id)) {
+            opened.add(known.id);
+            adjustInterest(profile, known, .65);
+            queueSave();
+        }
+        const read = readerArticle;
+        readerTimer = setTimeout(() => {
+            if (document.hidden || controller.signal.aborted || profile !== startedProfile || profile.read.has(read.id)) return;
+            addBounded(profile.read, read.id);
+            adjustInterest(profile, read, 1.65);
+            queueSave();
+        }, 12_000);
+    } catch {
+        if (controller.signal.aborted) return;
+        $("reader-status").textContent = "Статья недоступна. Проверьте подключение и повторите попытку.";
+        if (known?.text) {
+            const excerpt = document.createElement("p");
+            excerpt.textContent = known.text;
+            articleText.append(excerpt);
+        }
+        $("reader-retry").hidden = false;
+    }
+}
+
+$("reader-back").addEventListener("click", closeArticle);
+$("reader-retry").addEventListener("click", syncReader);
+$("reader-save").addEventListener("click", () => { if (readerArticle) toggleSaved(readerArticle); });
+reader.addEventListener("cancel", event => { event.preventDefault(); closeArticle(); });
+window.addEventListener("popstate", syncReader);
+window.addEventListener("hashchange", event => {
+    // Traversal already runs through popstate; a directly edited fragment can also open a reader.
+    if (!reader.open && new URL(event.newURL).hash.startsWith("#article=")) syncReader();
+});
+document.addEventListener("click", event => {
+    if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest("a[href]");
+    if (!link) return;
+    if (link.dataset.article) {
+        event.preventDefault();
+        openArticle(link.dataset.article);
+    } else if (articleText.contains(link) || $("section-list").contains(link)) {
+        const href = link.getAttribute("href");
+        if (href.startsWith("#")) {
+            event.preventDefault();
+            scrollToSection(sectionKey(href.slice(1)));
+        } else {
+            const destination = wikiDestination(link.href);
+            if (!destination) return;
+            event.preventDefault();
+            if (destination.title === $("article-title").textContent && destination.section) scrollToSection(destination.section);
+            else openArticle(destination.title, destination.section);
+        }
+    }
+});
+
+$("interests-button").addEventListener("click", () => {
+    const options = $("interest-options");
+    options.replaceChildren(...topics.map(topic => {
+        const label = document.createElement("label");
+        label.className = "interest-option";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.value = topic.key;
+        input.checked = profile.interests.includes(topic.key);
+        label.append(input, topic.label);
+        return label;
+    }));
+    $("interests-dialog").showModal();
+});
+$("interests-form").addEventListener("submit", event => {
+    event.preventDefault();
+    profile.interests = [...$("interest-options").querySelectorAll(":checked")].map(input => input.value);
+    feedFilter = "";
+    queueSave();
+    $("interests-dialog").close();
+    setView("feed", true);
+});
+
+function updateSettingsPanel() {
+    $("theme-select").value = settings.theme;
+    $("store-data").checked = settings.storeData;
+    $("online-feed").checked = settings.onlineFeed;
+    $("delete-profile").disabled = settings.profiles.length < 2;
+    const select = $("profile-select");
+    select.replaceChildren(...settings.profiles.map(id => new Option(
+        id === settings.profile ? profile.name : readStorage(PROFILE_PREFIX + id).profileName || "По умолчанию", id)));
+    select.value = settings.profile;
+    recordTime();
+    const minutes = Math.floor(profile.time / 60000);
+    $("stats-text").textContent = `В ленте: ${profile.seen.size} · Прочитано: ${profile.read.size} · В избранном: ${profile.saved.size} · В приложении: ${minutes} мин`;
+    const list = $("stats-topics");
+    list.replaceChildren(...topics.map(topic => [topic, profile.signals["t:" + topic.key] || 0])
+        .filter(([, score]) => score > 0).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([topic]) => {
+            const item = document.createElement("li");
+            item.textContent = topic.label;
+            return item;
+        }));
+}
+
+function changeProfile(id) {
+    recordTime();
+    saveProfile();
+    settings.profile = id;
+    writeStorage(SETTINGS_KEY, settings);
+    profile = loadProfile();
+    opened.clear();
+    feedFilter = "";
+    setView("feed", true);
+    updateSettingsPanel();
+}
+
+$("settings-button").addEventListener("click", () => {
+    updateSettingsPanel();
+    $("settings-dialog").showModal();
+});
+$("theme-select").addEventListener("change", event => {
+    settings.theme = event.target.value;
+    writeStorage(SETTINGS_KEY, settings);
+    applySettings();
+});
+$("store-data").addEventListener("change", event => {
+    settings.storeData = event.target.checked;
+    writeStorage(SETTINGS_KEY, settings);
+    saveProfile();
+});
+$("online-feed").addEventListener("change", event => {
+    settings.onlineFeed = event.target.checked;
+    writeStorage(SETTINGS_KEY, settings);
+    if (!settings.onlineFeed) {
+        onlineRequest?.abort();
+        onlineRequest = null;
+    } else if (view === "feed") expandFeed();
+});
+$("profile-select").addEventListener("change", event => changeProfile(event.target.value));
+$("add-profile").addEventListener("click", () => {
+    const name = prompt("Название профиля")?.trim();
+    if (!name) return;
+    const id = crypto.randomUUID?.() || Math.random().toString(36).slice(2);
+    settings.profiles.push(id);
+    writeStorage(PROFILE_PREFIX + id, { profileName: name });
+    changeProfile(id);
+    profile.name = name;
+    saveProfile();
+    updateSettingsPanel();
+});
+$("delete-profile").addEventListener("click", () => {
+    if (!confirm(`Удалить профиль «${profile.name}»?`)) return;
+    const old = settings.profile;
+    settings.profiles = settings.profiles.filter(id => id !== old);
+    changeProfile(settings.profiles[0]);
+    localStorage.removeItem(PROFILE_PREFIX + old);
+});
+$("reset-profile").addEventListener("click", () => {
+    if (!confirm("Сбросить историю и настройки рекомендаций? Избранное сохранится.")) return;
+    profile.interests = [];
+    profile.signals = Object.create(null);
+    profile.seen.clear();
+    profile.hidden.clear();
+    profile.read.clear();
+    opened.clear();
+    saveProfile();
+    feedFilter = "";
+    setView("feed", true);
+    updateSettingsPanel();
+});
+$("reset-all").addEventListener("click", async () => {
+    if (!confirm("Удалить все профили и настройки приложения?")) return;
+    settings.storeData = false;
+    clearTimeout(saveTimer);
+    for (const id of settings.profiles) localStorage.removeItem(PROFILE_PREFIX + id);
+    localStorage.removeItem(SETTINGS_KEY);
+    if ("caches" in window) {
+        try {
+            const keys = await caches.keys();
+            await Promise.all(keys.filter(key => key.startsWith("rukipedia-articles-")).map(key => caches.delete(key)));
+        } catch { }
+    }
+    location.reload();
+});
+
+document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
+    if (button.dataset.view === "feed") feedFilter = "";
+    setView(button.dataset.view, true);
+    if (view === "search") $("search-input").focus({ preventScroll: true });
+}));
+
+window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    installPrompt = event;
+});
+window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    $("install-button").hidden = true;
+});
+$("install-button").hidden = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+$("install-button").addEventListener("click", async () => {
+    if (installPrompt) {
+        const promptEvent = installPrompt;
+        installPrompt = null;
+        await promptEvent.prompt();
+    } else if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+        alert("В Safari нажмите «Поделиться» → «На экран Домой».");
+    } else {
+        alert("В меню браузера выберите «Установить приложение» или «Добавить на главный экран».");
+    }
+});
+
+async function init() {
+    $("interests-button").disabled = true;
+    try {
+        const definitions = await getJSON("topics.json");
+        topics = definitions.map(topic => ({ ...topic, pattern: new RegExp(topic.pattern.replaceAll("ё", "е"), "i") }));
+        topicMap = new Map(topics.map(topic => [topic.key, topic]));
+        try {
+            const response = await fetch("catalog.json.gz");
+            if (!response.ok) throw new Error("Starter catalog: " + response.status);
+            const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
+            const data = await new Response(stream).json();
+            for (const row of data.pages) catalog.add(prepareArticle(row, topics, true));
+        } catch {
+            await loadLegacy();
+        }
+        if (!catalog.all.length) throw new Error("Empty catalog");
+        catalogReady = true;
+        $("interests-button").disabled = false;
+        updateCatalogNote();
+        setView(view);
+        if (!navigator.connection?.saveData) setTimeout(loadLegacy, 1600);
+    } catch {
+        status.textContent = "Каталог не загрузился. Обновите страницу, чтобы повторить.";
+    }
+}
+
+if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(error => console.warn("Rukipedia service worker", error));
+}
+
+syncReader();
+init();

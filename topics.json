@@ -1,0 +1,20 @@
+[
+  {"key":"philosophy","label":"Философия и религия","wiki":"philosophy-and-religion","pattern":"философ|этика|метафизик|^религи"},
+  {"key":"psychology","label":"Психология","wiki":"society","query":"психология","pattern":"психолог|психотерап|психиатр"},
+  {"key":"economics","label":"Экономика","wiki":"business-and-economics","pattern":"эконом|финанс|бирж|банк|предприним"},
+  {"key":"literature","label":"Литература","wiki":"literature","pattern":"литератур|писател|поэт|роман[ыаов]|книг|драматург"},
+  {"key":"society","label":"Общество","wiki":"society","pattern":"социолог|общество|социальн|политик|демограф|право"},
+  {"key":"history","label":"История","wiki":"history","pattern":"истори|сражен|археолог|династ|древн"},
+  {"key":"art","label":"Искусство","wiki":"visual-arts|architecture","pattern":"искусств|живопис|художник|скульптур|архитектур|театр"},
+  {"key":"space","label":"Космос","wiki":"space","pattern":"астроном|космо|галактик|созвезди|планет"},
+  {"key":"nature","label":"Природа","wiki":"biology|earth-and-environment","pattern":"биолог|эколог|флора|фауна|зоолог|ботаник|животн|растени"},
+  {"key":"science","label":"Наука","wiki":"physics|chemistry|mathematics","pattern":"физик|хими|математик|геологи|алгебр"},
+  {"key":"technology","label":"Технологии","wiki":"computing|engineering|technology","pattern":"компьютер|технолог|программ|электрон|робот|инженер"},
+  {"key":"geography","label":"География","wiki":"geographical","pattern":"географ|^города|^страны|^океан|^реки |^озёра |^острова "},
+  {"key":"medicine","label":"Медицина","wiki":"medicine-and-health","pattern":"медицин|болезн|анатоми|фармаколог"},
+  {"key":"films","label":"Кино и сериалы","wiki":"films|television","pattern":"фильм|кинематограф|кино|сериал|анимаци"},
+  {"key":"music","label":"Музыка","wiki":"music","pattern":"музык|композитор|альбом|оркестр|^песни"},
+  {"key":"sports","label":"Спорт","wiki":"sports","pattern":"спорт|футбол|теннис|шахмат|олимпи"},
+  {"key":"games","label":"Видеоигры","wiki":"video-games","pattern":"видеоигр|компьютерные игры|игровые консол"},
+  {"key":"transport","label":"Транспорт","wiki":"transportation","pattern":"транспорт|автомобил|железнодорож|авиаци|судостро"}
+]

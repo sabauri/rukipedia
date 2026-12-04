@@ -1,117 +1,70 @@
-const SW_VERSION = '1.1.5';
+const VERSION = "2.0.0";
+const SCOPE = self.registration.scope;
+const SHELL = "rukipedia-shell-" + VERSION;
+const DATA = "rukipedia-catalog-" + VERSION;
+const ARTICLES = "rukipedia-articles-" + VERSION;
+const FILES = [
+    "index.html", "app.css", "app.js", "recommendations.js", "wiki.js", "topics.json",
+    "app.webmanifest", "assets/purify.es.mjs", "assets/icon-192.png", "assets/icon-512.png", "catalog.json.gz",
+].map(path => new URL(path, SCOPE).href);
+const INDEX = new URL("index.html", SCOPE).href;
+const LEGACY_DATA = new URL("smoldata.json", SCOPE).href;
 
-self.addEventListener('install', () => {
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheName === 'smoldata') {
-            console.log('Deleting old smoldata cache');
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    })
-  );
-  self.clients.claim();
-});
-
-self.addEventListener("fetch", (event) => {
-  const filename = new URL(event.request.url).pathname.split("/").at(-1);
-  if (filename == "clearHtml")
-    return event.respondWith((async () => {
-      await caches.delete("html");
-      return new Response("cleared", {
-        status: 200,
-        headers: { "Content-Type": "text/plain" },
-      });
+self.addEventListener("install", event => {
+    event.waitUntil((async () => {
+        await (await caches.open(SHELL)).addAll(FILES);
+        await self.skipWaiting();
     })());
-  if (filename == "swVer")
-    return event.respondWith((()=>new Response(SW_VERSION, {
-        status: 200,
-        headers: { "Content-Type": "text/plain" },
-      }))());
-  if (!["", "index.html", "app.webmanifest", "favicon.ico", "favicon-48.png", "favicon-256.png", "smoldata.json"].includes(filename))
-    return;
-  event.respondWith((async () => {
-    const request = event.request;
-    const cachedResponse = await caches.match(request);
-    if (cachedResponse)
-      return cachedResponse;
-    const isSmolData = filename == "smoldata.json";
-    // todo: delete after verifying the new one downloaded
-    if (isSmolData)
-      await caches.delete("smoldata");
-    const cache = await caches.open(isSmolData ? "smoldata" : "html");
-    try {
-      const networkResponse = await fetch(request);
-      if (isSmolData)
-        progressMonitor(event.clientId, networkResponse.clone());
-      await cache.put(request, networkResponse.clone());
-      return networkResponse;
-    } catch (error) {
-      return new Response("Network error happened", {
-        status: 408,
-        headers: { "Content-Type": "text/plain" },
-      });
-    }
-  })());
 });
 
+self.addEventListener("activate", event => {
+    event.waitUntil((async () => {
+        const keep = [SHELL, DATA, ARTICLES];
+        const names = await caches.keys();
+        await Promise.all(names.filter(name => name.startsWith("rukipedia-") && !keep.includes(name))
+            .map(name => caches.delete(name)));
+        await self.clients.claim();
+    })());
+});
 
-// based on https://github.com/anthumchris/fetch-progress-indicators/blob/master/sw-basic/sw-simple.js
-function progressMonitor(clientId, response) {
-  if (!response.body) {
-    console.warn("ReadableStream is not yet supported in this browser.  See https://developer.mozilla.org/en-US/docs/Web/API/ReadableStream")
+async function cachedFirst(key, name, request = key) {
+    const cache = await caches.open(name);
+    const cached = await cache.match(key);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.ok) await cache.put(key, response.clone()).catch(() => {});
     return response;
-  }
-  if (!response.ok) {
-    // HTTP error code response
-    return response;
-  }
-
-  let loaded = 0;
-  const reader = response.body.getReader();
-
-  return new Response(
-    new ReadableStream({
-      start(controller) {        
-        // get client to post message. Awaiting resolution first read() progress
-        // is sent for progress indicator accuracy
-        let client;
-        clients.get(clientId).then(c => {
-          client = c;
-          read();
-        });
-
-        function read() {
-          reader.read().then(({done, value}) => {
-            if (done) {
-              controller.close();
-              return;
-            }
-
-            controller.enqueue(value);
-            loaded += value.byteLength;
-            client.postMessage({event:"downloadProgress",data:loaded})
-            read();
-          })
-          .catch(error => {
-            // error only typically occurs if network fails mid-download
-            console.error('error in read()', error);
-            controller.error(error);
-          });
-        }
-      },
-
-      // Firefox excutes this on page stop, Chrome does not
-      cancel(reason) {
-        console.log('cancel()', reason);
-      }
-    })
-  )
 }
+
+async function cacheArticle(request) {
+    const cache = await caches.open(ARTICLES);
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (!response.ok) return response;
+    const data = await response.clone().json().catch(() => null);
+    if (data?.parse?.text) {
+        try {
+            await cache.put(request, response.clone());
+            const keys = await cache.keys();
+            await Promise.all(keys.slice(0, Math.max(0, keys.length - 30)).map(key => cache.delete(key)));
+        } catch { }
+    }
+    return response;
+}
+
+self.addEventListener("fetch", event => {
+    const request = event.request;
+    if (request.method !== "GET") return;
+    const url = new URL(request.url);
+    if (request.mode === "navigate" && (url.origin + url.pathname === SCOPE || url.origin + url.pathname === INDEX)) {
+        event.respondWith(cachedFirst(INDEX, SHELL, request));
+    } else if (FILES.includes(url.href)) {
+        event.respondWith(cachedFirst(url.href, SHELL, request));
+    } else if (url.href === LEGACY_DATA) {
+        event.respondWith(cachedFirst(LEGACY_DATA, DATA, request));
+    } else if (url.origin === "https://ru.wikipedia.org" && url.pathname === "/w/api.php" &&
+               url.searchParams.get("action") === "parse" && url.searchParams.has("page")) {
+        event.respondWith(cacheArticle(request));
+    }
+});
