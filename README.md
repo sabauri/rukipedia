@@ -1,77 +1,37 @@
-# xikipedia
-Wikipedia as a social media feed
+# Rukipedia
 
-# Try it: [xikipedia.org](https://xikipedia.org/)
+Персональная лента русской Википедии. Проект основан на [Xikipedia](https://xikipedia.org/).
 
-## About
+- В ленте «Для вас» учитываются выбранные темы, чтение, добавления в избранное и команда «Меньше похожих». «Обзор» показывает статьи из разных областей.
+- Встроенная читалка показывает полные статьи, оглавление, изображения, таблицы и сноски. Ссылки на статьи русской Википедии открываются в ней же. Кнопка «Назад» возвращает к предыдущей статье или к ленте.
+- Поиск обращается ко всей русской Википедии. При недоступной сети он ищет в загруженном каталоге.
+- Интерфейс работает на телефоне как устанавливаемое веб-приложение. В Chrome для Android откройте «Настройки» → «Установить приложение». В Safari на iPhone выберите «Поделиться» → «На экран Домой». Для установки нужна публикация по HTTPS.
+- Веса интересов, избранное и история хранятся в профиле на устройстве. Статьи, поиск и пополнение ленты загружаются из Википедии. Автоматическое пополнение можно отключить в настройках.
 
-Xikipedia is a pseudo social media feed that algorithmically shows you content from [Simple Wikipedia](https://simple.wikipedia.org/). It is made as a demonstration of how even a basic non-ML algorithm with no data from other users can quickly learn what you engage with to suggest you more similar content. The algorithm runs locally and no data leaves your device.
+## Локальный запуск
 
-Once Xikipedia has loaded, it is available fully offline, and you can even install it as an app by clicking the install button.
+```sh
+python3 -m http.server 8000
+```
 
-## Generating data
+Откройте [http://localhost:8000](http://localhost:8000). Сборка и серверная часть не нужны. Приложение можно развернуть в подпапке GitHub Pages.
 
-To run Xikipedia, you need the .json file that contains the data required. This repo already has a file for the Simple Wikipedia included, but you can also make your own by replacing the files in the `process_data.py` file with your own [WikiMedia data dumps](https://dumps.wikimedia.org/).
+## Каталог и офлайн-режим
 
-## Algorithm
+Быстрый старт использует каталог `catalog.json.gz`. Приложение дополнительно загружает старую базу `smoldata.json`, объединяя статьи по ID Википедии. При включённой экономии трафика большая база загружается по мере необходимости. После первого запуска доступен загруженный каталог, а читалка хранит до 30 открытых статей. Изображения могут требовать подключения к сети.
 
-The algorithm used for Xikipedia is pretty simple. Each post has a set of categories, which consists of the post's Wikipedia category tree, and the pagelinks in the post. These categories have point scores assigned to them.
+Темы и поисковые запросы для стартового каталога описаны в `topics.json`. Обновить стартовый каталог можно с помощью Python 3 и подключения к Википедии.
 
-Here are the actions and their respective scores:
+```sh
+python3 refresh_catalog.py --per-topic 76
+```
 
-- Scrolling past a post: -5
-- Liking a post: 50 + 4*posts_since_last_like
-- Clicking on an article: 75
-- Clicking on an image: 100
+`process_data.py` — исходный генератор большого каталога из дампов. Новый каталог и онлайн-поиск используют [MediaWiki Action API](https://www.mediawiki.org/wiki/API:Main_page).
 
-These scores are applied through the `engagePost` function in the code.
+При изменении файлов, которые входят в офлайн-версию, обновите номер версии в `sw.js` и `version.json`.
 
-Each post has a base score, which is 0 by default. If a post has an image, it gets +5 on its base score. If you've already seen a post, its base score will be `(3**(post_seen_times)-1) * -5000`.
+## Лицензии
 
-To get the next post in the feed, 10000 random posts are picked out from the data set. Then, one of three things will randomly happen:
+Код проекта распространяется по [AGPLv3](LICENSE). Тексты статей — материалы [русской Википедии](https://ru.wikipedia.org/) по лицензии [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ru). Ссылки на оригинал и историю правок доступны в читалке. У изображений свои лицензии, указанные на страницах соответствующих файлов.
 
-- (40% chance) The scores of all posts are summed together, and a random value is picked. It's kind of like picking a random value, except posts with higher scores have a higher likelyhood of getting picked.
-- (42% chance) The post with the highest score is shown.
-- (18% chance) A completely random post is shown.
-
-The categories `given names` and `surnames` start off with a base score of -1000 due to how prevelant they would be otherwise.
-
-## TODO
-
-- Handle back button on phones.
-- Maybe an iframe view that doesn't open a new tab.
-- Renaming profiles.
-- Reset algorithm without resetting time statistics.
-- Handle updating the dataset in settings or something.
-- Export/import profiles (algorithm data).
-
-## Changelog
-
-Loose changelog, check the commit history for more detail.
-
-### 2026-02-06
-
-- Now available as an app (PWA)!
-- Fully available offline through Service Workers
-- Algorithm data persistence (optional)
-- Navbar and its icons (made by yours truly)
-- Settings menu
-- Light theme
-- Ability to choose between English and Simple Wikipedias for links
-- Profiles, profile management
-- Statistics
-- About
-
-### 2026-02-03
-
-- More info in README
-- Added algorithm script to repo
-- Added iOS warning to start screen
-
-### 2026-02-02
-
-- Initial release
-
-## Licensing
-
-This project is licensed under AGPLv3. This license applies to the project itself, but not the included json file that contains data from Wikipedia. If you'd like to use this project, but can't use it due to its current license, let me know and I might relicense it.
+DOMPurify 3.5.1 включён в каталог `assets` со своей [лицензией](assets/DOMPurify-LICENSE).
