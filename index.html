@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Rukipedia</title>
     <meta name="description" content="Персональная лента русской Википедии">
-    <meta name="theme-color" content="#f5f4ed">
+    <meta name="theme-color" content="#ffffff">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://ru.wikipedia.org; img-src 'self' https://upload.wikimedia.org https://thumb.wikimedia.org https://ru.wikipedia.org; object-src 'none'; base-uri 'none'">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <link rel="icon" href="assets/icon-192.png">
@@ -18,7 +18,7 @@
     <header class="site-header">
         <div class="header-inner">
             <button type="button" class="brand" data-view="feed" aria-label="Rukipedia, открыть ленту">
-                <span class="brand-mark" aria-hidden="true">R</span><span>Rukipedia</span>
+                Rukipedia
             </button>
             <nav class="navigation" aria-label="Разделы">
                 <button type="button" data-view="feed" aria-current="page">Лента</button>
@@ -30,19 +30,15 @@
     </header>
 
     <main class="layout">
-        <aside class="sidebar" aria-labelledby="topics-heading">
-            <div class="sidebar-heading">
-                <h2 id="topics-heading">Темы</h2>
-                <button type="button" class="text-button" id="interests-button">Мои интересы</button>
-            </div>
-            <div id="topic-nav" class="topic-nav" role="group" aria-label="Фильтр ленты"></div>
-            <p class="catalog-note" id="catalog-note"></p>
-        </aside>
-
         <section class="stream" aria-labelledby="view-title">
-            <div class="view-heading">
-                <h1 id="view-title">Для вас</h1>
-                <p id="view-description">Статьи из русской Википедии по вашим интересам.</p>
+            <h1 id="view-title" class="sr-only">Для вас</h1>
+            <div id="topic-nav" class="topic-nav" role="group" aria-label="Фильтр ленты">
+                <button type="button" class="topic-button" data-feed="" aria-pressed="true">Для вас</button>
+                <button type="button" class="topic-button" data-feed="discover" aria-pressed="false">Обзор</button>
+                <select id="topic-select" aria-label="Тема ленты" disabled>
+                    <option value="" disabled selected>Темы</option>
+                </select>
+                <button type="button" class="text-button" id="interests-button" aria-label="Мои интересы" disabled>Интересы</button>
             </div>
             <form id="search-form" role="search" hidden>
                 <label class="sr-only" for="search-input">Название статьи</label>
@@ -64,7 +60,7 @@
                 <p class="card-excerpt"></p>
                 <div class="card-actions">
                     <button type="button" class="save-button" aria-pressed="false">
-                        <span class="save-icon" aria-hidden="true">☆</span><span class="save-label">В избранное</span>
+                        <span class="save-icon" aria-hidden="true">☆</span>
                     </button>
                     <button type="button" class="hide-button">Меньше похожих</button>
                 </div>
@@ -89,33 +85,65 @@
             <h2 id="settings-title">Настройки</h2>
             <button type="submit" class="close" aria-label="Закрыть">×</button>
         </form>
-        <label class="setting-row">Тема
-            <select id="theme-select">
-                <option value="theme-auto">Как на устройстве</option>
-                <option value="theme-light">Светлая</option>
-                <option value="theme-dark">Тёмная</option>
-            </select>
-        </label>
-        <label class="setting-row"><span>Сохранять профиль на устройстве</span><input id="store-data" type="checkbox"></label>
-        <label class="setting-row"><span>Пополнять ленту из Википедии</span><input id="online-feed" type="checkbox"></label>
-        <p class="muted">Понравившиеся статьи, история и веса интересов хранятся на устройстве. Статьи, поиск и пополнение ленты обращаются к Википедии.</p>
-        <div class="setting-row">
-            <label for="profile-select">Профиль</label>
-            <select id="profile-select"></select>
-        </div>
-        <div class="panel-actions">
-            <button type="button" id="add-profile">Добавить профиль</button>
-            <button type="button" id="delete-profile">Удалить профиль</button>
-        </div>
-        <details id="stats">
-            <summary>Статистика профиля</summary>
-            <p id="stats-text"></p>
-            <ul id="stats-topics"></ul>
+        <section id="appearance-settings" aria-labelledby="appearance-title">
+            <h3 id="appearance-title">Оформление</h3>
+            <label class="setting-row">Режим
+                <select id="theme-select" data-setting="theme">
+                    <option value="theme-auto">Как на устройстве</option>
+                    <option value="theme-light">Светлый</option>
+                    <option value="theme-dark">Тёмный</option>
+                </select>
+            </label>
+            <fieldset class="palette-picker">
+                <legend>Цветовая тема</legend>
+                <label><input type="radio" name="palette" data-setting="palette" value="graphite">Графит</label>
+                <label><input type="radio" name="palette" data-setting="palette" value="moss">Мох</label>
+                <label><input type="radio" name="palette" data-setting="palette" value="ocean">Океан</label>
+                <label><input type="radio" name="palette" data-setting="palette" value="sand">Песок</label>
+                <label><input type="radio" name="palette" data-setting="palette" value="lavender">Лаванда</label>
+            </fieldset>
+            <label class="setting-row">Текст в превью
+                <select id="preview-select" data-setting="preview">
+                    <option value="title">Только заголовок</option>
+                    <option value="short">До двух строк</option>
+                    <option value="long">До четырёх строк</option>
+                    <option value="full">Весь анонс</option>
+                </select>
+            </label>
+            <label class="setting-row"><span>Миниатюры в ленте</span><input id="show-images" type="checkbox" data-setting="showImages"></label>
+            <label class="setting-row">Шрифт статьи
+                <select id="reader-size" data-setting="readerSize">
+                    <option value="normal">Обычный</option>
+                    <option value="large">Крупный</option>
+                    <option value="extra">Очень крупный</option>
+                </select>
+            </label>
+        </section>
+        <details class="settings-section">
+            <summary>Лента и профиль</summary>
+            <label class="setting-row"><span>Сохранять профиль на устройстве</span><input id="store-data" type="checkbox"></label>
+            <label class="setting-row"><span>Пополнять ленту из Википедии</span><input id="online-feed" type="checkbox"></label>
+            <p class="muted">Понравившиеся статьи, история и веса интересов хранятся на устройстве. Статьи, поиск и пополнение ленты обращаются к Википедии.</p>
+            <div class="setting-row">
+                <label for="profile-select">Профиль</label>
+                <select id="profile-select"></select>
+            </div>
+            <div class="panel-actions">
+                <button type="button" id="add-profile">Добавить профиль</button>
+                <button type="button" id="delete-profile">Удалить профиль</button>
+            </div>
+            <details id="stats">
+                <summary>Статистика профиля</summary>
+                <p id="stats-text"></p>
+                <ul id="stats-topics"></ul>
+            </details>
+            <div class="panel-actions">
+                <button type="button" id="reset-profile">Сбросить рекомендации</button>
+                <button type="button" id="reset-all" class="danger">Удалить данные приложения</button>
+            </div>
         </details>
         <div class="panel-actions">
             <button type="button" id="install-button">Установить приложение</button>
-            <button type="button" id="reset-profile">Сбросить рекомендации</button>
-            <button type="button" id="reset-all" class="danger">Удалить данные приложения</button>
         </div>
         <p class="muted"><a href="https://github.com/sabauri/rukipedia" target="_blank" rel="noopener noreferrer">Исходный код</a> ·
             Тексты статей — <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ru" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></p>

@@ -1,8 +1,8 @@
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const SCOPE = self.registration.scope;
 const SHELL = "rukipedia-shell-" + VERSION;
-const DATA = "rukipedia-catalog-" + VERSION;
-const ARTICLES = "rukipedia-articles-" + VERSION;
+const DATA = "rukipedia-catalog-2.0.0";
+const ARTICLES = "rukipedia-articles-2.0.0";
 const FILES = [
     "index.html", "app.css", "app.js", "recommendations.js", "wiki.js", "topics.json",
     "app.webmanifest", "assets/purify.es.mjs", "assets/icon-192.png", "assets/icon-512.png", "catalog.json.gz",
@@ -12,7 +12,7 @@ const LEGACY_DATA = new URL("smoldata.json", SCOPE).href;
 
 self.addEventListener("install", event => {
     event.waitUntil((async () => {
-        await (await caches.open(SHELL)).addAll(FILES);
+        await (await caches.open(SHELL)).addAll(FILES.map(url => new Request(url, { cache: "reload" })));
         await self.skipWaiting();
     })());
 });
