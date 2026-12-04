@@ -1,5 +1,5 @@
 import { Recommendations, adjustInterest, migrateScores, normalize, prepareArticle } from "./recommendations.js";
-import { fetchArticle, fetchThumbnails, formatArticle, searchWiki, wikiDestination, wikiLink, wikimediaImage } from "./wiki.js";
+import { articlePreview, fetchArticle, fetchThumbnails, formatArticle, searchWiki, wikiDestination, wikiLink, wikimediaImage } from "./wiki.js";
 
 const $ = id => document.getElementById(id);
 const SETTINGS_KEY = "xikipedia-settings";
@@ -7,11 +7,15 @@ const PROFILE_PREFIX = "xikipedia-profile-";
 const MAX_HISTORY = 5000;
 const settings = {
     storeData: true, onlineFeed: true, profile: "default", profiles: ["default"],
-    theme: "theme-auto", palette: "graphite", preview: "short", showImages: true, readerSize: "normal",
+    theme: "theme-auto", palette: "graphite", preview: "short", readerSize: "normal",
     ...readStorage(SETTINGS_KEY),
 };
 if (!Array.isArray(settings.profiles)) settings.profiles = ["default"];
 if (!settings.profiles.includes(settings.profile)) settings.profiles.push(settings.profile);
+if (!["small", "large", "hidden"].includes(settings.imageSize)) {
+    settings.imageSize = settings.showImages === false ? "hidden" : "small";
+}
+delete settings.showImages;
 
 const catalog = new Recommendations();
 const cards = $("cards");
@@ -21,6 +25,7 @@ const reader = $("reader");
 const readerScroll = $("reader-scroll");
 const articleText = $("article-text");
 const themePreference = matchMedia("(prefers-color-scheme: dark)");
+const themeColor = document.querySelector('meta[name="theme-color"]');
 const appearanceControls = $("appearance-settings").querySelectorAll("[data-setting]");
 const topicSelect = $("topic-select");
 const feedButtons = $("topic-nav").querySelectorAll("[data-feed]");
@@ -46,6 +51,7 @@ let searchRequest;
 let searchTimer;
 let onlineRequest;
 let installPrompt;
+let manifestTheme;
 let lastVisibleAt = Date.now();
 
 function readStorage(key) {
@@ -111,11 +117,19 @@ function applySettings() {
     const root = document.documentElement;
     Object.assign(root.dataset, {
         theme: settings.theme, palette: settings.palette, preview: settings.preview,
-        images: settings.showImages ? "shown" : "hidden", readerSize: settings.readerSize,
+        images: settings.imageSize, readerSize: settings.readerSize,
     });
     const dark = settings.theme === "theme-dark" || (settings.theme === "theme-auto" && themePreference.matches);
-    document.querySelector('meta[name="theme-color"]').content =
-        getComputedStyle(root).getPropertyValue(dark ? "--canvas-dark" : "--canvas-light").trim();
+    themeColor.content = getComputedStyle(root).getPropertyValue(dark ? "--canvas-dark" : "--canvas-light").trim();
+    syncManifestTheme();
+}
+
+function syncManifestTheme() {
+    const worker = navigator.serviceWorker?.controller;
+    const color = themeColor.content;
+    if (!worker || (manifestTheme?.worker === worker && manifestTheme.color === color)) return;
+    manifestTheme = { worker, color };
+    worker.postMessage({ type: "manifest-theme", color });
 }
 applySettings();
 themePreference.addEventListener("change", applySettings);
@@ -142,7 +156,7 @@ function setPicture(card, source, priority = false) {
 }
 
 function loadCardPicture(card, priority = false) {
-    if (!settings.showImages) return;
+    if (settings.imageSize === "hidden") return;
     const article = cardArticles.get(card);
     const source = wikimediaImage(article.image);
     if (source) setPicture(card, source, priority);
@@ -151,7 +165,7 @@ function loadCardPicture(card, priority = false) {
 
 const thumbnailObserver = new IntersectionObserver(async entries => {
     const visible = entries.filter(entry => entry.isIntersecting).map(entry => entry.target);
-    if (!settings.showImages || !visible.length || !navigator.onLine) return;
+    if (settings.imageSize === "hidden" || !visible.length || !navigator.onLine) return;
     visible.forEach(card => thumbnailObserver.unobserve(card));
     for (let i = 0; i < visible.length; i += 20) {
         const batch = visible.slice(i, i + 20);
@@ -162,7 +176,7 @@ const thumbnailObserver = new IntersectionObserver(async entries => {
                 const image = images.get(article.id);
                 if (image) {
                     article.image = image;
-                    if (card.isConnected && settings.showImages) setPicture(card, image);
+                    if (card.isConnected && settings.imageSize !== "hidden") setPicture(card, image);
                 }
             }
         } catch { }
@@ -229,7 +243,7 @@ function cardFor(article, priority = false) {
     title.textContent = article.title;
     const mixedFeed = view === "feed" && (!feedFilter || feedFilter === "discover");
     card.querySelector(".card-topic").textContent = mixedFeed ? overviewOf(article)?.label || "" : "";
-    card.querySelector(".card-excerpt").textContent = article.text;
+    card.querySelector(".card-excerpt").textContent = articlePreview(article.text);
     loadCardPicture(card, priority);
     const save = card.querySelector(".save-button");
     renderSaveButton(save, article);
@@ -674,9 +688,9 @@ $("appearance-settings").addEventListener("change", event => {
     settings[key] = control.type === "checkbox" ? control.checked : control.value;
     writeStorage(SETTINGS_KEY, settings);
     applySettings();
-    if (key === "showImages") {
+    if (key === "imageSize") {
         thumbnailObserver.disconnect();
-        if (settings.showImages) for (const card of cards.children) loadCardPicture(card);
+        if (settings.imageSize !== "hidden") for (const card of cards.children) loadCardPicture(card);
     }
 });
 $("store-data").addEventListener("change", event => {
@@ -733,7 +747,8 @@ $("reset-all").addEventListener("click", async () => {
     if ("caches" in window) {
         try {
             const keys = await caches.keys();
-            await Promise.all(keys.filter(key => key.startsWith("rukipedia-articles-")).map(key => caches.delete(key)));
+            await Promise.all(keys.filter(key => key.startsWith("rukipedia-articles-") || key === "rukipedia-appearance")
+                .map(key => caches.delete(key)));
         } catch { }
     }
     location.reload();
@@ -793,6 +808,13 @@ async function init() {
 }
 
 if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("controllerchange", syncManifestTheme);
+    navigator.serviceWorker.addEventListener("message", event => {
+        if (event.source !== navigator.serviceWorker.controller || event.data?.type !== "manifest-theme" ||
+            event.data.color !== themeColor.content) return;
+        const manifest = document.querySelector('link[rel="manifest"]');
+        manifest.replaceWith(manifest.cloneNode());
+    });
     navigator.serviceWorker.register("./sw.js").catch(error => console.warn("Rukipedia service worker", error));
 }
 

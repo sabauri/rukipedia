@@ -1,14 +1,18 @@
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const SCOPE = self.registration.scope;
 const SHELL = "rukipedia-shell-" + VERSION;
 const DATA = "rukipedia-catalog-2.0.0";
 const ARTICLES = "rukipedia-articles-2.0.0";
+const APPEARANCE = "rukipedia-appearance";
 const FILES = [
     "index.html", "app.css", "app.js", "recommendations.js", "wiki.js", "topics.json",
     "app.webmanifest", "assets/purify.es.mjs", "assets/icon-192.png", "assets/icon-512.png", "catalog.json.gz",
 ].map(path => new URL(path, SCOPE).href);
 const INDEX = new URL("index.html", SCOPE).href;
 const LEGACY_DATA = new URL("smoldata.json", SCOPE).href;
+const MANIFEST = new URL("app.webmanifest", SCOPE).href;
+const MANIFEST_THEME = new URL("manifest-theme", SCOPE).href;
+let manifestUpdate = Promise.resolve();
 
 self.addEventListener("install", event => {
     event.waitUntil((async () => {
@@ -19,12 +23,23 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
     event.waitUntil((async () => {
-        const keep = [SHELL, DATA, ARTICLES];
+        const keep = [SHELL, DATA, ARTICLES, APPEARANCE];
         const names = await caches.keys();
         await Promise.all(names.filter(name => name.startsWith("rukipedia-") && !keep.includes(name))
             .map(name => caches.delete(name)));
         await self.clients.claim();
     })());
+});
+
+self.addEventListener("message", event => {
+    const { type, color } = event.data || {};
+    if (type !== "manifest-theme" || typeof color !== "string" || !/^#[\da-f]{6}$/i.test(color)) return;
+    manifestUpdate = manifestUpdate.catch(() => {}).then(async () => {
+        const cache = await caches.open(APPEARANCE);
+        await cache.put(MANIFEST_THEME, new Response(color));
+        event.source?.postMessage({ type, color });
+    });
+    event.waitUntil(manifestUpdate);
 });
 
 async function cachedFirst(key, name, request = key) {
@@ -53,12 +68,25 @@ async function cacheArticle(request) {
     return response;
 }
 
+async function themedManifest(request) {
+    const response = await cachedFirst(MANIFEST, SHELL, request);
+    const theme = await caches.match(MANIFEST_THEME, { cacheName: APPEARANCE });
+    if (!response.ok || !theme) return response;
+    const manifest = await response.json();
+    manifest.theme_color = manifest.background_color = await theme.text();
+    return Response.json(manifest, {
+        headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-store" },
+    });
+}
+
 self.addEventListener("fetch", event => {
     const request = event.request;
     if (request.method !== "GET") return;
     const url = new URL(request.url);
     if (request.mode === "navigate" && (url.origin + url.pathname === SCOPE || url.origin + url.pathname === INDEX)) {
         event.respondWith(cachedFirst(INDEX, SHELL, request));
+    } else if (url.href === MANIFEST) {
+        event.respondWith(themedManifest(request));
     } else if (FILES.includes(url.href)) {
         event.respondWith(cachedFirst(url.href, SHELL, request));
     } else if (url.href === LEGACY_DATA) {
