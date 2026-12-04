@@ -234,13 +234,14 @@ function cardFor(article, priority = false) {
     const card = $("card-template").content.firstElementChild.cloneNode(true);
     card.dataset.id = article.id;
     cardArticles.set(card, article);
-    const title = card.querySelector(".card-link");
+    const preview = card.querySelector(".card-link");
     const picture = card.querySelector(".card-image");
-    for (const link of [title, picture]) {
+    for (const link of [preview, picture]) {
         link.href = articleHash(article.title);
         link.dataset.article = article.title;
     }
-    title.textContent = article.title;
+    preview.setAttribute("aria-label", article.title);
+    card.querySelector(".card-title").textContent = article.title;
     const mixedFeed = view === "feed" && (!feedFilter || feedFilter === "discover");
     card.querySelector(".card-topic").textContent = mixedFeed ? overviewOf(article)?.label || "" : "";
     card.querySelector(".card-excerpt").textContent = articlePreview(article.text);
