@@ -5,8 +5,11 @@ const $ = id => document.getElementById(id);
 const SETTINGS_KEY = "xikipedia-settings";
 const PROFILE_PREFIX = "xikipedia-profile-";
 const MAX_HISTORY = 5000;
-const settings = { storeData: true, onlineFeed: true, profile: "default", profiles: ["default"], theme: "theme-auto",
-    ...readStorage(SETTINGS_KEY) };
+const settings = {
+    storeData: true, onlineFeed: true, profile: "default", profiles: ["default"],
+    theme: "theme-auto", palette: "graphite", preview: "short", showImages: true, readerSize: "normal",
+    ...readStorage(SETTINGS_KEY),
+};
 if (!Array.isArray(settings.profiles)) settings.profiles = ["default"];
 if (!settings.profiles.includes(settings.profile)) settings.profiles.push(settings.profile);
 
@@ -18,6 +21,10 @@ const reader = $("reader");
 const readerScroll = $("reader-scroll");
 const articleText = $("article-text");
 const themePreference = matchMedia("(prefers-color-scheme: dark)");
+const appearanceControls = $("appearance-settings").querySelectorAll("[data-setting]");
+const topicSelect = $("topic-select");
+const feedButtons = $("topic-nav").querySelectorAll("[data-feed]");
+const cardArticles = new WeakMap();
 const onlineOffsets = new Map();
 const opened = new Set();
 const readerPositions = new Map();
@@ -101,9 +108,14 @@ function recordTime() {
 }
 
 function applySettings() {
-    document.documentElement.dataset.theme = settings.theme;
+    const root = document.documentElement;
+    Object.assign(root.dataset, {
+        theme: settings.theme, palette: settings.palette, preview: settings.preview,
+        images: settings.showImages ? "shown" : "hidden", readerSize: settings.readerSize,
+    });
     const dark = settings.theme === "theme-dark" || (settings.theme === "theme-auto" && themePreference.matches);
-    document.querySelector('meta[name="theme-color"]').content = dark ? "#171f1b" : "#f5f4ed";
+    document.querySelector('meta[name="theme-color"]').content =
+        getComputedStyle(root).getPropertyValue(dark ? "--canvas-dark" : "--canvas-light").trim();
 }
 applySettings();
 themePreference.addEventListener("change", applySettings);
@@ -119,7 +131,8 @@ function articleHash(title, section = "") {
 function setPicture(card, source, priority = false) {
     const picture = card.querySelector(".card-image");
     const image = picture.querySelector("img");
-    image.addEventListener("error", () => { picture.hidden = true; }, { once: true });
+    if (image.getAttribute("src") === source) return;
+    image.onerror = () => { picture.hidden = true; };
     if (priority) {
         image.loading = "eager";
         image.fetchPriority = "high";
@@ -128,20 +141,28 @@ function setPicture(card, source, priority = false) {
     picture.hidden = false;
 }
 
+function loadCardPicture(card, priority = false) {
+    if (!settings.showImages) return;
+    const article = cardArticles.get(card);
+    const source = wikimediaImage(article.image);
+    if (source) setPicture(card, source, priority);
+    else if (article.thumb) thumbnailObserver.observe(card);
+}
+
 const thumbnailObserver = new IntersectionObserver(async entries => {
     const visible = entries.filter(entry => entry.isIntersecting).map(entry => entry.target);
-    if (!visible.length || !navigator.onLine) return;
+    if (!settings.showImages || !visible.length || !navigator.onLine) return;
     visible.forEach(card => thumbnailObserver.unobserve(card));
     for (let i = 0; i < visible.length; i += 20) {
         const batch = visible.slice(i, i + 20);
         try {
             const images = await fetchThumbnails([...new Set(batch.map(card => Number(card.dataset.id)))]);
             for (const card of batch) {
-                const article = catalog.articles.get(Number(card.dataset.id));
-                const image = images.get(article?.id);
+                const article = cardArticles.get(card);
+                const image = images.get(article.id);
                 if (image) {
                     article.image = image;
-                    if (card.isConnected) setPicture(card, image);
+                    if (card.isConnected && settings.showImages) setPicture(card, image);
                 }
             }
         } catch { }
@@ -150,9 +171,13 @@ const thumbnailObserver = new IntersectionObserver(async entries => {
 
 function renderSaveButton(button, article) {
     const saved = profile.saved.has(article.id);
+    const action = saved ? "Убрать из избранного" : "В избранное";
     button.setAttribute("aria-pressed", saved);
+    button.setAttribute("aria-label", action);
+    button.title = action;
     button.querySelector(".save-icon").textContent = saved ? "★" : "☆";
-    button.querySelector(".save-label").textContent = saved ? "В избранном" : "В избранное";
+    const label = button.querySelector(".save-label");
+    if (label) label.textContent = saved ? "В избранном" : "В избранное";
 }
 
 function toggleSaved(article) {
@@ -194,6 +219,7 @@ const seenObserver = new IntersectionObserver(entries => {
 function cardFor(article, priority = false) {
     const card = $("card-template").content.firstElementChild.cloneNode(true);
     card.dataset.id = article.id;
+    cardArticles.set(card, article);
     const title = card.querySelector(".card-link");
     const picture = card.querySelector(".card-image");
     for (const link of [title, picture]) {
@@ -201,13 +227,10 @@ function cardFor(article, priority = false) {
         link.dataset.article = article.title;
     }
     title.textContent = article.title;
-    const topic = feedFilter && feedFilter !== "discover" && article.topicKeys.includes(feedFilter)
-        ? topicMap.get(feedFilter) : overviewOf(article);
-    card.querySelector(".card-topic").textContent = topic?.label || "Википедия";
+    const mixedFeed = view === "feed" && (!feedFilter || feedFilter === "discover");
+    card.querySelector(".card-topic").textContent = mixedFeed ? overviewOf(article)?.label || "" : "";
     card.querySelector(".card-excerpt").textContent = article.text;
-    const source = wikimediaImage(article.image);
-    if (source) setPicture(card, source, priority);
-    else if (article.thumb) thumbnailObserver.observe(card);
+    loadCardPicture(card, priority);
     const save = card.querySelector(".save-button");
     renderSaveButton(save, article);
     save.addEventListener("click", () => toggleSaved(article));
@@ -237,7 +260,6 @@ function setCards(articles) {
 function resetFeed() {
     session = { shown: new Set(), recent: [], batches: 0 };
     setCards([]);
-    renderTopics();
     appendBatch();
 }
 
@@ -273,26 +295,14 @@ new IntersectionObserver(entries => {
 
 more.addEventListener("click", appendBatch);
 
-function renderTopics() {
-    const nav = $("topic-nav");
-    const offset = nav.scrollLeft;
-    const options = [["", "Для вас"], ["discover", "Обзор"], ...topics.map(topic => [topic.key, topic.label])];
-    nav.replaceChildren(...options.map(([key, label]) => {
-        const button = document.createElement("button");
-        button.className = "topic-button";
-        button.type = "button";
-        button.textContent = label;
-        button.setAttribute("aria-pressed", view === "feed" && feedFilter === key);
-        button.addEventListener("click", () => {
-            if (view === "feed" && feedFilter === key) return;
-            feedFilter = key;
-            setView("feed", true);
-            [...nav.children].find(entry => entry.getAttribute("aria-pressed") === "true")?.focus({ preventScroll: true });
-        });
-        return button;
-    }));
-    nav.scrollLeft = offset;
+function selectFeed(filter) {
+    if (view === "feed" && feedFilter === filter) return;
+    feedFilter = filter;
+    setView("feed", true);
 }
+
+feedButtons.forEach(button => button.addEventListener("click", () => selectFeed(button.dataset.feed)));
+topicSelect.addEventListener("change", () => selectFeed(topicSelect.value));
 
 function setView(next, top = false) {
     view = next;
@@ -307,21 +317,19 @@ function setView(next, top = false) {
         else button.removeAttribute("aria-current");
     }
     $("search-form").hidden = next !== "search";
+    $("topic-nav").hidden = next !== "feed";
+    topicSelect.value = topicMap.has(feedFilter) ? feedFilter : "";
+    topicSelect.classList.toggle("filtered", Boolean(topicSelect.value));
+    feedButtons.forEach(button => button.setAttribute("aria-pressed", button.dataset.feed === feedFilter));
     more.hidden = true;
     const heading = $("view-title");
-    const description = $("view-description");
+    heading.classList.toggle("sr-only", next !== "saved");
     if (next === "feed") {
         heading.textContent = (feedFilter === "discover" ? "Обзор" : topicMap.get(feedFilter)?.label) || "Для вас";
-        description.textContent = feedFilter === "discover" ? "Статьи из разных областей."
-            : feedFilter ? "" : "Статьи из русской Википедии по вашим интересам.";
-        description.hidden = !description.textContent;
         resetFeed();
         if (!catalogReady) status.textContent = "Загружаем каталог…";
     } else {
-        renderTopics();
         heading.textContent = next === "search" ? "Поиск" : "Избранное";
-        description.textContent = next === "search" ? "Поиск по русской Википедии." : "";
-        description.hidden = !description.textContent;
         if (next === "search") performSearch();
         else showSaved();
     }
@@ -348,11 +356,6 @@ function addResults(rows, topic) {
     });
 }
 
-function updateCatalogNote() {
-    $("catalog-note").textContent = catalog.all.length
-        ? `${catalog.all.length.toLocaleString("ru-RU")} статей в каталоге` : "";
-}
-
 async function performSearch() {
     searchRequest?.abort();
     const query = $("search-input").value.trim();
@@ -372,7 +375,6 @@ async function performSearch() {
         const results = [...new Map([...online, ...local].map(article => [article.id, article])).values()];
         setCards(results);
         status.textContent = results.length ? "" : "Статей по этому запросу не найдено.";
-        updateCatalogNote();
     } catch {
         if (controller.signal.aborted || view !== "search") return;
         if (!local.length && !legacyLoaded) {
@@ -411,7 +413,6 @@ async function expandFeed() {
         const previousSize = catalog.all.length;
         addResults(rows, topic.key);
         onlineOffsets.set(topic.key, rows.length ? offset + 16 : 480);
-        updateCatalogNote();
         if (catalog.all.length > previousSize && view === "feed" && more.hidden &&
             (!feedFilter || feedFilter === "discover" || feedFilter === topic.key)) appendBatch();
     } catch {
@@ -436,7 +437,6 @@ function loadLegacy() {
             await new Promise(resolve => setTimeout(resolve, 0));
         }
         legacyLoaded = true;
-        updateCatalogNote();
         if (view === "saved") showSaved();
         if (view === "feed" && more.hidden) appendBatch();
     })().catch(() => {
@@ -626,7 +626,12 @@ $("interests-form").addEventListener("submit", event => {
 });
 
 function updateSettingsPanel() {
-    $("theme-select").value = settings.theme;
+    for (const control of appearanceControls) {
+        const value = settings[control.dataset.setting];
+        if (control.type === "radio") control.checked = control.value === value;
+        else if (control.type === "checkbox") control.checked = value;
+        else control.value = value;
+    }
     $("store-data").checked = settings.storeData;
     $("online-feed").checked = settings.onlineFeed;
     $("delete-profile").disabled = settings.profiles.length < 2;
@@ -662,10 +667,17 @@ $("settings-button").addEventListener("click", () => {
     updateSettingsPanel();
     $("settings-dialog").showModal();
 });
-$("theme-select").addEventListener("change", event => {
-    settings.theme = event.target.value;
+$("appearance-settings").addEventListener("change", event => {
+    const control = event.target;
+    const key = control.dataset.setting;
+    if (!key) return;
+    settings[key] = control.type === "checkbox" ? control.checked : control.value;
     writeStorage(SETTINGS_KEY, settings);
     applySettings();
+    if (key === "showImages") {
+        thumbnailObserver.disconnect();
+        if (settings.showImages) for (const card of cards.children) loadCardPicture(card);
+    }
 });
 $("store-data").addEventListener("change", event => {
     settings.storeData = event.target.checked;
@@ -755,11 +767,11 @@ $("install-button").addEventListener("click", async () => {
 });
 
 async function init() {
-    $("interests-button").disabled = true;
     try {
         const definitions = await getJSON("topics.json");
         topics = definitions.map(topic => ({ ...topic, pattern: new RegExp(topic.pattern.replaceAll("ё", "е"), "i") }));
         topicMap = new Map(topics.map(topic => [topic.key, topic]));
+        for (const topic of topics) topicSelect.add(new Option(topic.label, topic.key));
         try {
             const response = await fetch("catalog.json.gz");
             if (!response.ok) throw new Error("Starter catalog: " + response.status);
@@ -772,7 +784,7 @@ async function init() {
         if (!catalog.all.length) throw new Error("Empty catalog");
         catalogReady = true;
         $("interests-button").disabled = false;
-        updateCatalogNote();
+        topicSelect.disabled = false;
         setView(view);
         if (!navigator.connection?.saveData) setTimeout(loadLegacy, 1600);
     } catch {
