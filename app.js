@@ -5,6 +5,12 @@ const $ = id => document.getElementById(id);
 const SETTINGS_KEY = "xikipedia-settings";
 const PROFILE_PREFIX = "xikipedia-profile-";
 const MAX_HISTORY = 5000;
+const topicIcons = {
+    philosophy: "M12 6C8 3 5 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-2-1-5-2-9 1Zm0 0v14",
+    economics: "M4 20v-6h4v6H4Zm6 0V9h4v11h-4Zm6 0V4h4v16h-4Z",
+    literature: "M4 6l8-3 8 3-8 3-8-3Zm0 5 8 3 8-3m-16 5 8 3 8-3",
+    society: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm8 0a2.5 2.5 0 1 0 0-5m-13 13v-2a5 5 0 0 1 10 0v2H3Zm13 0h5v-2a4 4 0 0 0-4-4",
+};
 const settings = {
     storeData: true, onlineFeed: true, profile: "default", profiles: ["default"],
     theme: "theme-auto", palette: "graphite", preview: "short", readerSize: "normal",
@@ -13,7 +19,7 @@ const settings = {
 if (!Array.isArray(settings.profiles)) settings.profiles = ["default"];
 if (!settings.profiles.includes(settings.profile)) settings.profiles.push(settings.profile);
 if (!["small", "large", "hidden"].includes(settings.imageSize)) {
-    settings.imageSize = settings.showImages === false ? "hidden" : "small";
+    settings.imageSize = settings.showImages === false ? "hidden" : settings.showImages === true ? "small" : "large";
 }
 delete settings.showImages;
 
@@ -192,7 +198,8 @@ function renderSaveButton(button, article) {
     button.setAttribute("aria-pressed", saved);
     button.setAttribute("aria-label", action);
     button.title = action;
-    button.querySelector(".save-icon").textContent = saved ? "★" : "☆";
+    const icon = button.querySelector(".save-icon");
+    if (icon) icon.textContent = saved ? "★" : "☆";
     const label = button.querySelector(".save-label");
     if (label) label.textContent = saved ? "В избранном" : "В избранное";
 }
@@ -363,7 +370,8 @@ function renderTopicPicker(focusKey) {
         const name = row.querySelector(".topic-name");
         const pin = row.querySelector(".pin-topic");
         const isPinned = profile.pinnedTopics.has(topic.key);
-        name.textContent = topic.label;
+        name.querySelector("span").textContent = topic.label;
+        name.querySelector("path").setAttribute("d", topicIcons[topic.key] || "M9 5H5v4m10-4h4v4M5 15v4h4m10-4v4h-4m-6-7h6");
         if (feedFilter === topic.key) name.setAttribute("aria-current", "true");
         name.addEventListener("click", () => {
             topicsDialog.close();
@@ -383,19 +391,21 @@ function renderTopicPicker(focusKey) {
     }
     $("pinned-list").replaceChildren(...pinned);
     $("topic-list").replaceChildren(...unpinned);
-    $("pinned-topics").hidden = !pinned.length;
+    $("pinned-topics").hidden = Boolean(query && !pinned.length);
+    $("pinned-empty").hidden = Boolean(pinned.length);
     $("all-topics-title").parentElement.hidden = !unpinned.length;
-    $("all-topics-title").hidden = !pinned.length;
     $("topics-empty").hidden = Boolean(pinned.length || unpinned.length);
     focus?.focus({ preventScroll: true });
 }
 
-$("topics-button").addEventListener("click", () => {
+function openTopicPicker() {
     topicSearch.value = "";
     renderTopicPicker();
     topicsDialog.showModal();
     topicsDialog.querySelector(".close").focus();
-});
+}
+$("topics-button").addEventListener("click", openTopicPicker);
+$("nav-topics").addEventListener("click", openTopicPicker);
 topicSearch.addEventListener("input", () => renderTopicPicker());
 
 function setView(next, top = false) {
@@ -694,8 +704,8 @@ document.addEventListener("click", event => {
     }
 });
 
-$("interests-button").addEventListener("click", () => {
-    topicsDialog.close();
+function openInterests() {
+    if (topicsDialog.open) topicsDialog.close();
     const options = $("interest-options");
     options.replaceChildren(...topics.map(topic => {
         const label = document.createElement("label");
@@ -708,7 +718,9 @@ $("interests-button").addEventListener("click", () => {
         return label;
     }));
     $("interests-dialog").showModal();
-});
+}
+$("interests-button").addEventListener("click", openInterests);
+$("nav-interests").addEventListener("click", openInterests);
 $("interests-form").addEventListener("submit", event => {
     event.preventDefault();
     profile.interests = [...$("interest-options").querySelectorAll(":checked")].map(input => input.value);
@@ -719,6 +731,7 @@ $("interests-form").addEventListener("submit", event => {
 });
 
 function updateSettingsPanel() {
+    $("profile-button").textContent = profile.name.trim().slice(0, 1).toUpperCase() || "Р";
     for (const control of appearanceControls) {
         const value = settings[control.dataset.setting];
         if (control.type === "radio") control.checked = control.value === value;
@@ -759,6 +772,12 @@ function changeProfile(id) {
 $("settings-button").addEventListener("click", () => {
     updateSettingsPanel();
     $("settings-dialog").showModal();
+});
+$("profile-button").addEventListener("click", () => {
+    updateSettingsPanel();
+    $("settings-dialog").querySelector(".settings-section").open = true;
+    $("settings-dialog").showModal();
+    $("profile-select").focus();
 });
 $("appearance-settings").addEventListener("change", event => {
     const control = event.target;
@@ -877,6 +896,9 @@ async function init() {
         if (!catalog.all.length) throw new Error("Empty catalog");
         catalogReady = true;
         $("topics-button").disabled = false;
+        $("nav-topics").disabled = false;
+        $("nav-interests").disabled = false;
+        $("profile-button").textContent = profile.name.trim().slice(0, 1).toUpperCase() || "Р";
         setView(view);
         if (!navigator.connection?.saveData) setTimeout(loadLegacy, 1600);
     } catch {
