@@ -18,12 +18,12 @@
     <header class="site-header">
         <div class="header-inner">
             <button type="button" class="brand" data-view="feed" aria-label="Rukipedia, открыть ленту">
-                Rukipedia
+                <span class="brand-mark" aria-hidden="true">R</span> Rukipedia
             </button>
             <nav class="navigation" aria-label="Разделы">
-                <button type="button" data-view="feed" aria-current="page">Лента</button>
-                <button type="button" data-view="search">Поиск</button>
-                <button type="button" data-view="saved">Избранное</button>
+                <button type="button" data-view="feed" aria-current="page"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/></svg>Лента</button>
+                <button type="button" data-view="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>Поиск</button>
+                <button type="button" data-view="saved"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4V4Z"/></svg>Избранное</button>
             </nav>
             <button type="button" id="settings-button" class="utility">Настройки</button>
         </div>
@@ -33,12 +33,11 @@
         <section class="stream" aria-labelledby="view-title">
             <h1 id="view-title" class="sr-only">Для вас</h1>
             <div id="topic-nav" class="topic-nav" role="group" aria-label="Фильтр ленты">
-                <button type="button" class="topic-button" data-feed="" aria-pressed="true">Для вас</button>
-                <button type="button" class="topic-button" data-feed="discover" aria-pressed="false">Обзор</button>
-                <select id="topic-select" aria-label="Тема ленты" disabled>
-                    <option value="" disabled selected>Темы</option>
-                </select>
-                <button type="button" class="text-button" id="interests-button" aria-label="Мои интересы" disabled>Интересы</button>
+                <div id="feed-tabs" class="feed-tabs" aria-label="Ленты">
+                    <button type="button" class="topic-button" data-feed="" aria-pressed="true">Для вас</button>
+                    <button type="button" class="topic-button" data-feed="discover" aria-pressed="false">Обзор</button>
+                </div>
+                <button type="button" class="utility topics-button" id="topics-button" aria-haspopup="dialog" disabled>Темы</button>
             </div>
             <form id="search-form" role="search" hidden>
                 <label class="sr-only" for="search-input">Название статьи</label>
@@ -68,6 +67,38 @@
                 </div>
             </div>
         </article>
+    </template>
+
+    <dialog id="topics-dialog" class="panel topics-panel" aria-labelledby="topics-title">
+        <form method="dialog" class="panel-header">
+            <h2 id="topics-title">Темы</h2>
+            <button type="submit" class="close" aria-label="Закрыть">×</button>
+        </form>
+        <div class="topics-filter">
+            <label class="sr-only" for="topic-search">Поиск по темам</label>
+            <input id="topic-search" type="search" placeholder="Поиск по темам" autocomplete="off">
+        </div>
+        <div class="topics-scroll">
+            <section id="pinned-topics" aria-labelledby="pinned-title" hidden>
+                <h3 id="pinned-title">Закреплённые</h3>
+                <div id="pinned-list"></div>
+            </section>
+            <section aria-labelledby="all-topics-title">
+                <h3 id="all-topics-title">Все темы</h3>
+                <div id="topic-list"></div>
+            </section>
+            <p id="topics-empty" class="muted" role="status" hidden>Темы не найдены.</p>
+        </div>
+        <footer class="topics-footer"><button type="button" id="interests-button" class="text-button">Мои интересы</button></footer>
+    </dialog>
+
+    <template id="topic-template">
+        <div class="topic-row">
+            <button type="button" class="topic-name"></button>
+            <button type="button" class="pin-topic" aria-pressed="false">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 4h8l-1 6 3 4H6l3-4-1-6Zm4 10v6"/></svg>
+            </button>
+        </div>
     </template>
 
     <dialog id="interests-dialog" class="panel" aria-labelledby="interests-title">
