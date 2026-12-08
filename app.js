@@ -27,8 +27,9 @@ const articleText = $("article-text");
 const themePreference = matchMedia("(prefers-color-scheme: dark)");
 const themeColor = document.querySelector('meta[name="theme-color"]');
 const appearanceControls = $("appearance-settings").querySelectorAll("[data-setting]");
-const topicSelect = $("topic-select");
-const feedButtons = $("topic-nav").querySelectorAll("[data-feed]");
+const feedTabs = $("feed-tabs");
+const topicsDialog = $("topics-dialog");
+const topicSearch = $("topic-search");
 const cardArticles = new WeakMap();
 const onlineOffsets = new Map();
 const opened = new Set();
@@ -76,6 +77,7 @@ function loadProfile() {
     return {
         name: data.profileName || "По умолчанию",
         interests: Array.isArray(data.interests) ? data.interests : [],
+        pinnedTopics: new Set(Array.isArray(data.pinnedTopics) ? data.pinnedTopics : []),
         signals: Object.assign(Object.create(null), Object.fromEntries(Object.entries(scores)
             .filter(([, value]) => Number.isFinite(value)).map(([key, value]) => [key, value * decay])
             .filter(([, value]) => Math.abs(value) >= 0.015))),
@@ -92,7 +94,8 @@ function saveProfile() {
     clearTimeout(saveTimer);
     if (!settings.storeData) return;
     writeStorage(PROFILE_PREFIX + settings.profile, {
-        profileName: profile.name, interests: profile.interests, signals: profile.signals, signalsUpdated: Date.now(),
+        profileName: profile.name, interests: profile.interests, pinnedTopics: [...profile.pinnedTopics],
+        signals: profile.signals, signalsUpdated: Date.now(),
         seenPosts: [...profile.seen], likedPosts: [...profile.saved], hiddenPosts: [...profile.hidden],
         readPosts: [...profile.read], savedRows: profile.savedRows, timeSpentTotal: profile.time,
     });
@@ -316,8 +319,84 @@ function selectFeed(filter) {
     setView("feed", true);
 }
 
-feedButtons.forEach(button => button.addEventListener("click", () => selectFeed(button.dataset.feed)));
-topicSelect.addEventListener("change", () => selectFeed(topicSelect.value));
+function renderFeedTabs() {
+    const active = feedTabs.contains(document.activeElement) ? document.activeElement.dataset.feed : undefined;
+    const keys = new Set([...profile.pinnedTopics, feedFilter]);
+    feedTabs.querySelectorAll("[data-topic-tab]").forEach(button => button.remove());
+    for (const key of keys) {
+        const topic = topicMap.get(key);
+        if (!topic) continue;
+        const tab = document.createElement("button");
+        tab.type = "button";
+        tab.className = "topic-button";
+        tab.dataset.feed = key;
+        tab.dataset.topicTab = "";
+        tab.textContent = topic.label;
+        feedTabs.append(tab);
+    }
+    for (const tab of feedTabs.querySelectorAll("[data-feed]")) {
+        const selected = tab.dataset.feed === feedFilter;
+        tab.setAttribute("aria-pressed", selected);
+        if (tab.dataset.feed === active) tab.focus({ preventScroll: true });
+        if (selected && view === "feed") {
+            const visible = feedTabs.getBoundingClientRect();
+            const position = tab.getBoundingClientRect();
+            if (position.right > visible.right) feedTabs.scrollLeft += position.right - visible.right;
+            else if (position.left < visible.left) feedTabs.scrollLeft -= visible.left - position.left;
+        }
+    }
+}
+
+feedTabs.addEventListener("click", event => {
+    const tab = event.target.closest("[data-feed]");
+    if (tab) selectFeed(tab.dataset.feed);
+});
+
+function renderTopicPicker(focusKey) {
+    const query = normalize(topicSearch.value);
+    const pinned = [];
+    const unpinned = [];
+    let focus;
+    for (const topic of topics) {
+        if (query && !normalize(topic.label).includes(query)) continue;
+        const row = $("topic-template").content.firstElementChild.cloneNode(true);
+        const name = row.querySelector(".topic-name");
+        const pin = row.querySelector(".pin-topic");
+        const isPinned = profile.pinnedTopics.has(topic.key);
+        name.textContent = topic.label;
+        if (feedFilter === topic.key) name.setAttribute("aria-current", "true");
+        name.addEventListener("click", () => {
+            topicsDialog.close();
+            selectFeed(topic.key);
+        });
+        pin.setAttribute("aria-pressed", isPinned);
+        pin.setAttribute("aria-label", `${isPinned ? "Открепить" : "Закрепить"} «${topic.label}»`);
+        pin.addEventListener("click", () => {
+            if (isPinned) profile.pinnedTopics.delete(topic.key);
+            else profile.pinnedTopics.add(topic.key);
+            saveProfile();
+            renderFeedTabs();
+            renderTopicPicker(topic.key);
+        });
+        (isPinned ? pinned : unpinned).push(row);
+        if (focusKey === topic.key) focus = pin;
+    }
+    $("pinned-list").replaceChildren(...pinned);
+    $("topic-list").replaceChildren(...unpinned);
+    $("pinned-topics").hidden = !pinned.length;
+    $("all-topics-title").parentElement.hidden = !unpinned.length;
+    $("all-topics-title").hidden = !pinned.length;
+    $("topics-empty").hidden = Boolean(pinned.length || unpinned.length);
+    focus?.focus({ preventScroll: true });
+}
+
+$("topics-button").addEventListener("click", () => {
+    topicSearch.value = "";
+    renderTopicPicker();
+    topicsDialog.showModal();
+    topicsDialog.querySelector(".close").focus();
+});
+topicSearch.addEventListener("input", () => renderTopicPicker());
 
 function setView(next, top = false) {
     view = next;
@@ -333,9 +412,7 @@ function setView(next, top = false) {
     }
     $("search-form").hidden = next !== "search";
     $("topic-nav").hidden = next !== "feed";
-    topicSelect.value = topicMap.has(feedFilter) ? feedFilter : "";
-    topicSelect.classList.toggle("filtered", Boolean(topicSelect.value));
-    feedButtons.forEach(button => button.setAttribute("aria-pressed", button.dataset.feed === feedFilter));
+    if (next === "feed") renderFeedTabs();
     more.hidden = true;
     const heading = $("view-title");
     heading.classList.toggle("sr-only", next !== "saved");
@@ -618,6 +695,7 @@ document.addEventListener("click", event => {
 });
 
 $("interests-button").addEventListener("click", () => {
+    topicsDialog.close();
     const options = $("interest-options");
     options.replaceChildren(...topics.map(topic => {
         const label = document.createElement("label");
@@ -787,7 +865,6 @@ async function init() {
         const definitions = await getJSON("topics.json");
         topics = definitions.map(topic => ({ ...topic, pattern: new RegExp(topic.pattern.replaceAll("ё", "е"), "i") }));
         topicMap = new Map(topics.map(topic => [topic.key, topic]));
-        for (const topic of topics) topicSelect.add(new Option(topic.label, topic.key));
         try {
             const response = await fetch("catalog.json.gz");
             if (!response.ok) throw new Error("Starter catalog: " + response.status);
@@ -799,8 +876,7 @@ async function init() {
         }
         if (!catalog.all.length) throw new Error("Empty catalog");
         catalogReady = true;
-        $("interests-button").disabled = false;
-        topicSelect.disabled = false;
+        $("topics-button").disabled = false;
         setView(view);
         if (!navigator.connection?.saveData) setTimeout(loadLegacy, 1600);
     } catch {
