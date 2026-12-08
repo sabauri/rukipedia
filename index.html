@@ -17,16 +17,13 @@
 <body>
     <header class="site-header">
         <div class="header-inner">
-            <button type="button" class="profile-button" id="profile-button" aria-label="Профиль" title="Профиль">Р</button>
             <button type="button" class="brand" data-view="feed" aria-label="Rukipedia, открыть ленту">
-                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.41l-5.8-7.59-6.64 7.59H.47l8.6-9.84L0 1.15h7.59l5.25 6.93zm-1.29 19.5h2.04L6.49 3.24H4.3z"/></svg>
+                Rukipedia
             </button>
             <nav class="navigation" aria-label="Разделы">
                 <button type="button" data-view="feed" aria-current="page" title="Лента"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m3.5 9.5 8.5-6.3 8.5 6.3v10.3a1 1 0 0 1-1 1h-5V15a2.5 2.5 0 0 0-5 0v5.8h-5a1 1 0 0 1-1-1z"/></svg><span>Лента</span></button>
                 <button type="button" data-view="search" title="Поиск"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><span>Поиск</span></button>
-                <button type="button" id="nav-topics" disabled class="mobile-action" title="Ленты" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14M5 12h14M5 19h14M3 5h.01M3 12h.01M3 19h.01"/></svg><span>Ленты</span></button>
                 <button type="button" data-view="saved" title="Избранное"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4V4Z"/></svg><span>Избранное</span></button>
-                <button type="button" id="nav-interests" disabled class="mobile-action" title="Мои интересы" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20.5 11.5a8.6 8.6 0 0 1-9 8.5c-1.4 0-2.5-.3-3.7-.8L3 21l1.2-4.5a8.5 8.5 0 1 1 16.3-5Z"/><path d="M8 11.5h.05m3.95 0h.05m3.95 0h.05"/></svg><span>Мои интересы</span></button>
             </nav>
             <button type="button" id="settings-button" class="utility">Настройки</button>
         </div>
@@ -58,7 +55,6 @@
 
     <template id="card-template">
         <article class="card">
-            <span class="card-avatar" aria-hidden="true">W</span>
             <a class="card-image" tabindex="-1" aria-hidden="true" hidden><img alt="" loading="lazy" decoding="async"></a>
             <div class="card-content">
                 <a class="card-link">
@@ -69,10 +65,12 @@
                     <p class="card-excerpt"></p>
                 </a>
                 <div class="card-actions">
-                    <button type="button" class="save-button" aria-pressed="false">
-                        <svg class="card-heart" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20.25C9.15 18.42 3 14.5 3 9.25a4.75 4.75 0 0 1 9-2.08 4.75 4.75 0 0 1 9 2.08c0 5.25-6.15 9.17-9 11Z"/></svg>
+                    <button type="button" class="vote-button" data-vote="1" aria-label="Лайк" aria-pressed="false" title="Лайк">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10v10H3V10h4Zm0 10h10.5a2 2 0 0 0 2-1.6l1.3-6.5a2 2 0 0 0-2-2.4h-5.7l.8-4.5a2 2 0 0 0-3.7-1.1L7 10"/></svg>
                     </button>
-                    <button type="button" class="hide-button">Меньше похожих</button>
+                    <button type="button" class="vote-button" data-vote="-1" aria-label="Дизлайк" aria-pressed="false" title="Дизлайк">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10v10H3V10h4Zm0 10h10.5a2 2 0 0 0 2-1.6l1.3-6.5a2 2 0 0 0-2-2.4h-5.7l.8-4.5a2 2 0 0 0-3.7-1.1L7 10"/></svg>
+                    </button>
                 </div>
             </div>
         </article>

@@ -40,11 +40,14 @@ const cardArticles = new WeakMap();
 const onlineOffsets = new Map();
 const opened = new Set();
 const readerPositions = new Map();
+const tabStates = new Map();
 let topics = [];
 let topicMap = new Map();
 let profile = loadProfile();
 let view = "feed";
 let feedFilter = "";
+let activeTabKey;
+let renderedQuery;
 let session = { shown: new Set(), recent: [], batches: 0 };
 let saveTimer;
 let catalogReady = false;
@@ -90,6 +93,9 @@ function loadProfile() {
         seen: new Set(Array.isArray(data.seenPosts) ? data.seenPosts.map(Number).slice(-MAX_HISTORY) : []),
         saved: new Set(Array.isArray(data.likedPosts) ? data.likedPosts.map(Number) : []),
         hidden: new Set(Array.isArray(data.hiddenPosts) ? data.hiddenPosts.map(Number).slice(-MAX_HISTORY) : []),
+        votes: new Map(Object.entries(data.votes || {})
+            .filter(([id, vote]) => Number.isSafeInteger(Number(id)) && (vote === 1 || vote === -1))
+            .map(([id, vote]) => [Number(id), vote])),
         read: new Set(Array.isArray(data.readPosts) ? data.readPosts.map(Number).slice(-MAX_HISTORY) : []),
         savedRows: data.savedRows || {},
         time: data.timeSpentTotal || 0,
@@ -103,6 +109,7 @@ function saveProfile() {
         profileName: profile.name, interests: profile.interests, pinnedTopics: [...profile.pinnedTopics],
         signals: profile.signals, signalsUpdated: Date.now(),
         seenPosts: [...profile.seen], likedPosts: [...profile.saved], hiddenPosts: [...profile.hidden],
+        votes: Object.fromEntries(profile.votes),
         readPosts: [...profile.read], savedRows: profile.savedRows, timeSpentTotal: profile.time,
     });
 }
@@ -216,9 +223,7 @@ function toggleSaved(article) {
         adjustInterest(profile, article, 2.8);
     }
     queueSave();
-    for (const card of cards.querySelectorAll(`[data-id="${article.id}"]`)) {
-        renderSaveButton(card.querySelector(".save-button"), article);
-    }
+    tabStates.delete("saved");
     if (readerArticle?.id === article.id) renderSaveButton($("reader-save"), article);
     if (view === "saved" && !profile.saved.has(article.id)) showSaved();
 }
@@ -227,10 +232,28 @@ function overviewOf(article) {
     return article.topicKeys.map(key => topicMap.get(key)).find(Boolean);
 }
 
+function renderVotes(card, article) {
+    const vote = profile.votes.get(article.id) || 0;
+    for (const button of card.querySelectorAll("[data-vote]")) {
+        button.setAttribute("aria-pressed", Number(button.dataset.vote) === vote);
+    }
+}
+
+function toggleVote(card, article, vote) {
+    const previous = profile.votes.get(article.id) || 0;
+    const next = previous === vote ? 0 : vote;
+    const weight = value => value > 0 ? 3.5 : value < 0 ? -4.5 : 0;
+    if (next) profile.votes.set(article.id, next);
+    else profile.votes.delete(article.id);
+    adjustInterest(profile, article, weight(next) - weight(previous));
+    renderVotes(card, article);
+    queueSave();
+}
+
 const seenObserver = new IntersectionObserver(entries => {
     if (document.hidden || reader.open || view !== "feed") return;
     for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
+        if (!entry.isIntersecting || !entry.target.isConnected) continue;
         seenObserver.unobserve(entry.target);
         const id = Number(entry.target.dataset.id);
         if (!profile.seen.has(id)) {
@@ -256,22 +279,10 @@ function cardFor(article, priority = false) {
     card.querySelector(".card-topic").textContent = mixedFeed ? overviewOf(article)?.label || "" : "";
     card.querySelector(".card-excerpt").textContent = articlePreview(article.text);
     loadCardPicture(card, priority);
-    const save = card.querySelector(".save-button");
-    renderSaveButton(save, article);
-    save.addEventListener("click", () => toggleSaved(article));
-    const hide = card.querySelector(".hide-button");
-    hide.hidden = view !== "feed";
-    hide.addEventListener("click", () => {
-        adjustInterest(profile, article, -4.5);
-        addBounded(profile.hidden, article.id);
-        seenObserver.unobserve(card);
-        thumbnailObserver.unobserve(card);
-        const next = card.nextElementSibling?.querySelector(".card-link");
-        card.remove();
-        if (!cards.childElementCount) appendBatch();
-        (next || cards.querySelector(".card-link") || more).focus({ preventScroll: true });
-        queueSave();
-    });
+    renderVotes(card, article);
+    for (const button of card.querySelectorAll("[data-vote]")) {
+        button.addEventListener("click", () => toggleVote(card, article, Number(button.dataset.vote)));
+    }
     if (view === "feed") seenObserver.observe(card);
     return card;
 }
@@ -323,7 +334,7 @@ more.addEventListener("click", appendBatch);
 function selectFeed(filter) {
     if (view === "feed" && feedFilter === filter) return;
     feedFilter = filter;
-    setView("feed", true);
+    setView("feed");
 }
 
 function renderFeedTabs() {
@@ -405,11 +416,33 @@ function openTopicPicker() {
     topicsDialog.querySelector(".close").focus();
 }
 $("topics-button").addEventListener("click", openTopicPicker);
-$("nav-topics").addEventListener("click", openTopicPicker);
 topicSearch.addEventListener("input", () => renderTopicPicker());
 
-function setView(next, top = false) {
+function saveTab() {
+    if (!activeTabKey || !catalogReady) return;
+    if (view === "search" && renderedQuery !== $("search-input").value.trim()) return;
+    if (view === "saved" && !legacyLoaded && cards.childElementCount < profile.saved.size) return;
+    const content = document.createDocumentFragment();
+    const scroll = window.scrollY;
+    content.append(...cards.children);
+    tabStates.set(activeTabKey, { content, scroll, session, status: status.textContent, more: !more.hidden });
+}
+
+function clearFeedTabs() {
+    for (const key of tabStates.keys()) {
+        if (key.startsWith("feed:")) tabStates.delete(key);
+    }
+    if (view === "feed") activeTabKey = undefined;
+}
+
+function setView(next) {
+    const key = next === "feed" ? `feed:${feedFilter}` : next;
+    if (key === activeTabKey) return;
+    saveTab();
+    seenObserver.disconnect();
+    thumbnailObserver.disconnect();
     view = next;
+    activeTabKey = key;
     clearTimeout(searchTimer);
     searchRequest?.abort();
     if (onlineRequest) {
@@ -428,14 +461,30 @@ function setView(next, top = false) {
     heading.classList.toggle("sr-only", next !== "saved");
     if (next === "feed") {
         heading.textContent = (feedFilter === "discover" ? "Обзор" : topicMap.get(feedFilter)?.label) || "Для вас";
-        resetFeed();
-        if (!catalogReady) status.textContent = "Загружаем каталог…";
     } else {
         heading.textContent = next === "search" ? "Поиск" : "Избранное";
-        if (next === "search") performSearch();
-        else showSaved();
     }
-    if (top) window.scrollTo(0, 0);
+    const previous = tabStates.get(key);
+    if (previous) {
+        tabStates.delete(key);
+        session = previous.session;
+        cards.replaceChildren(previous.content);
+        status.textContent = previous.status;
+        more.hidden = !previous.more;
+        for (const card of cards.children) {
+            renderVotes(card, cardArticles.get(card));
+            loadCardPicture(card);
+            if (next === "feed") seenObserver.observe(card);
+        }
+        window.scrollTo(0, previous.scroll);
+        return;
+    }
+    if (next === "feed") {
+        resetFeed();
+        if (!catalogReady) status.textContent = "Загружаем каталог…";
+    } else if (next === "search") performSearch();
+    else showSaved();
+    window.scrollTo(0, 0);
 }
 
 function showSaved() {
@@ -461,12 +510,14 @@ function addResults(rows, topic) {
 async function performSearch() {
     searchRequest?.abort();
     const query = $("search-input").value.trim();
+    renderedQuery = query;
     if (!query) {
         setCards([]);
         status.textContent = "Введите название или ключевое слово.";
         return;
     }
     const local = catalog.search(query);
+    if (!local.length) renderedQuery = undefined;
     setCards(local);
     status.textContent = local.length ? "" : "Ищем статьи…";
     const controller = new AbortController();
@@ -477,6 +528,7 @@ async function performSearch() {
         const results = [...new Map([...online, ...local].map(article => [article.id, article])).values()];
         setCards(results);
         status.textContent = results.length ? "" : "Статей по этому запросу не найдено.";
+        renderedQuery = query;
     } catch {
         if (controller.signal.aborted || view !== "search") return;
         if (!local.length && !legacyLoaded) {
@@ -485,6 +537,7 @@ async function performSearch() {
             setCards(catalog.search(query));
         }
         status.textContent = cards.childElementCount ? "" : "Поиск в Википедии недоступен. Попробуйте ещё раз.";
+        renderedQuery = query;
     }
 }
 
@@ -539,7 +592,7 @@ function loadLegacy() {
             await new Promise(resolve => setTimeout(resolve, 0));
         }
         legacyLoaded = true;
-        if (view === "saved") showSaved();
+        if (view === "saved" && cards.childElementCount < profile.saved.size) showSaved();
         if (view === "feed" && more.hidden) appendBatch();
     })().catch(() => {
         legacyPromise = null;
@@ -720,18 +773,17 @@ function openInterests() {
     $("interests-dialog").showModal();
 }
 $("interests-button").addEventListener("click", openInterests);
-$("nav-interests").addEventListener("click", openInterests);
 $("interests-form").addEventListener("submit", event => {
     event.preventDefault();
     profile.interests = [...$("interest-options").querySelectorAll(":checked")].map(input => input.value);
     feedFilter = "";
     queueSave();
     $("interests-dialog").close();
-    setView("feed", true);
+    clearFeedTabs();
+    setView("feed");
 });
 
 function updateSettingsPanel() {
-    $("profile-button").textContent = profile.name.trim().slice(0, 1).toUpperCase() || "Р";
     for (const control of appearanceControls) {
         const value = settings[control.dataset.setting];
         if (control.type === "radio") control.checked = control.value === value;
@@ -764,20 +816,16 @@ function changeProfile(id) {
     writeStorage(SETTINGS_KEY, settings);
     profile = loadProfile();
     opened.clear();
+    tabStates.clear();
+    activeTabKey = undefined;
     feedFilter = "";
-    setView("feed", true);
+    setView("feed");
     updateSettingsPanel();
 }
 
 $("settings-button").addEventListener("click", () => {
     updateSettingsPanel();
     $("settings-dialog").showModal();
-});
-$("profile-button").addEventListener("click", () => {
-    updateSettingsPanel();
-    $("settings-dialog").querySelector(".settings-section").open = true;
-    $("settings-dialog").showModal();
-    $("profile-select").focus();
 });
 $("appearance-settings").addEventListener("change", event => {
     const control = event.target;
@@ -829,11 +877,13 @@ $("reset-profile").addEventListener("click", () => {
     profile.signals = Object.create(null);
     profile.seen.clear();
     profile.hidden.clear();
+    profile.votes.clear();
     profile.read.clear();
     opened.clear();
     saveProfile();
     feedFilter = "";
-    setView("feed", true);
+    clearFeedTabs();
+    setView("feed");
     updateSettingsPanel();
 });
 $("reset-all").addEventListener("click", async () => {
@@ -853,9 +903,10 @@ $("reset-all").addEventListener("click", async () => {
 });
 
 document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
-    if (button.dataset.view === "feed") feedFilter = "";
-    setView(button.dataset.view, true);
-    if (view === "search") $("search-input").focus({ preventScroll: true });
+    setView(button.dataset.view);
+    if (view === "search" && (button.classList.contains("quick-search") || !$("search-input").value)) {
+        $("search-input").focus({ preventScroll: true });
+    }
 }));
 
 window.addEventListener("beforeinstallprompt", event => {
@@ -896,9 +947,7 @@ async function init() {
         if (!catalog.all.length) throw new Error("Empty catalog");
         catalogReady = true;
         $("topics-button").disabled = false;
-        $("nav-topics").disabled = false;
-        $("nav-interests").disabled = false;
-        $("profile-button").textContent = profile.name.trim().slice(0, 1).toUpperCase() || "Р";
+        activeTabKey = undefined;
         setView(view);
         if (!navigator.connection?.saveData) setTimeout(loadLegacy, 1600);
     } catch {
