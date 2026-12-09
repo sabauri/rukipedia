@@ -31,6 +31,7 @@ const reader = $("reader");
 const readerScroll = $("reader-scroll");
 const articleText = $("article-text");
 const themePreference = matchMedia("(prefers-color-scheme: dark)");
+const mobileLayout = matchMedia("(max-width: 620px)");
 const themeColor = document.querySelector('meta[name="theme-color"]');
 const appearanceControls = $("appearance-settings").querySelectorAll("[data-setting]");
 const feedTabs = $("feed-tabs");
@@ -63,6 +64,7 @@ let onlineRequest;
 let installPrompt;
 let manifestTheme;
 let lastVisibleAt = Date.now();
+let feedScrollAnchor = Math.max(0, window.scrollY);
 
 function readStorage(key) {
     try {
@@ -435,9 +437,46 @@ function clearFeedTabs() {
     if (view === "feed") activeTabKey = undefined;
 }
 
+function showFeedNavigation() {
+    document.documentElement.removeAttribute("data-feed-compact");
+    feedScrollAnchor = Math.max(0, window.scrollY);
+}
+
+function restoreTabScroll(top) {
+    window.scrollTo({ top, behavior: "instant" });
+    showFeedNavigation();
+}
+
+function updateFeedNavigation() {
+    if (!mobileLayout.matches || view !== "feed" || document.querySelector("dialog[open]")) return;
+    const top = Math.max(0, window.scrollY);
+    const root = document.documentElement;
+    if (top <= 8) {
+        showFeedNavigation();
+    } else if (root.hasAttribute("data-feed-compact")) {
+        feedScrollAnchor = Math.max(top, feedScrollAnchor);
+        if (feedScrollAnchor - top >= 14) showFeedNavigation();
+    } else {
+        feedScrollAnchor = Math.min(top, feedScrollAnchor);
+        if (top >= 120 && top - feedScrollAnchor >= 24) {
+            root.setAttribute("data-feed-compact", "");
+            feedScrollAnchor = top;
+        }
+    }
+}
+
+window.addEventListener("scroll", updateFeedNavigation, { passive: true });
+mobileLayout.addEventListener("change", showFeedNavigation);
+document.addEventListener("keydown", event => {
+    if (event.key === "Tab" && document.documentElement.hasAttribute("data-feed-compact")) showFeedNavigation();
+});
+
 function setView(next) {
     const key = next === "feed" ? `feed:${feedFilter}` : next;
-    if (key === activeTabKey) return;
+    if (key === activeTabKey) {
+        showFeedNavigation();
+        return;
+    }
     saveTab();
     seenObserver.disconnect();
     thumbnailObserver.disconnect();
@@ -476,7 +515,7 @@ function setView(next) {
             loadCardPicture(card);
             if (next === "feed") seenObserver.observe(card);
         }
-        window.scrollTo(0, previous.scroll);
+        restoreTabScroll(previous.scroll);
         return;
     }
     if (next === "feed") {
@@ -484,7 +523,7 @@ function setView(next) {
         if (!catalogReady) status.textContent = "Загружаем каталог…";
     } else if (next === "search") performSearch();
     else showSaved();
-    window.scrollTo(0, 0);
+    restoreTabScroll(0);
 }
 
 function showSaved() {
@@ -904,7 +943,7 @@ $("reset-all").addEventListener("click", async () => {
 
 document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
     setView(button.dataset.view);
-    if (view === "search" && (button.classList.contains("quick-search") || !$("search-input").value)) {
+    if (view === "search" && !$("search-input").value) {
         $("search-input").focus({ preventScroll: true });
     }
 }));
