@@ -2,6 +2,7 @@ import DOMPurify from "./assets/purify.es.mjs";
 
 const WIKI = "https://ru.wikipedia.org";
 const API = WIKI + "/w/api.php";
+const MOBILE_HTML = WIKI + "/api/rest_v1/page/mobile-html/";
 const articleCache = new Map();
 
 const originPrefix = /^(?:(?:от|из|с|через|калька с|мн\. ч\.|ед\. ч\.)\s+)+/iu;
@@ -100,14 +101,46 @@ export async function fetchThumbnails(ids) {
 
 export async function fetchArticle(title, signal) {
     if (articleCache.has(title)) return articleCache.get(title);
-    const { parse } = await request({
-        action: "parse", page: title, prop: "text|sections|revid", redirects: 1,
-        disableeditsection: 1, disabletoc: 1,
-    }, signal);
-    if (!parse?.text) throw new Error("Empty article");
-    articleCache.set(title, parse);
+    let article;
+    try {
+        article = await fetchMobileArticle(title, signal);
+    } catch (error) {
+        if (signal?.aborted) throw error;
+        const { parse } = await request({
+            action: "parse", page: title, prop: "text|sections|revid", redirects: 1,
+            disableeditsection: 1, disabletoc: 1,
+        }, signal);
+        if (!parse?.text) throw new Error("Empty article");
+        article = parse;
+    }
+    articleCache.set(title, article);
     if (articleCache.size > 12) articleCache.delete(articleCache.keys().next().value);
-    return parse;
+    return article;
+}
+
+async function fetchMobileArticle(title, signal) {
+    const timeout = AbortSignal.timeout?.(7000);
+    const response = await fetch(MOBILE_HTML + encodeURIComponent(title.replaceAll(" ", "_")), {
+        signal: signal && timeout && AbortSignal.any ? AbortSignal.any([signal, timeout]) : signal || timeout,
+        credentials: "omit",
+    });
+    if (!response.ok) throw new Error("Mobile HTML " + response.status);
+    // The Wikipedia Android app loads Mobile-HTML and uses its PCS article markup.
+    const page = new DOMParser().parseFromString(await response.text(), "text/html");
+    const body = page.querySelector("#pcs");
+    const pageid = Number(page.querySelector('meta[property="mw:pageId"]')?.content);
+    if (!body?.querySelector("section") || !Number.isSafeInteger(pageid) || pageid <= 0) {
+        throw new Error("Empty mobile article");
+    }
+    const canonical = page.querySelector('link[rel="dc:isVersionOf"]')?.getAttribute("href");
+    return {
+        title: (canonical && wikiDestination(canonical)?.title) || page.title || title,
+        pageid,
+        revid: page.documentElement.getAttribute("about")?.match(/\/revision\/(\d+)$/)?.[1],
+        description: body.querySelector("#pcs-edit-section-title-description")?.textContent.trim(),
+        text: body.innerHTML,
+        mobile: true,
+    };
 }
 
 export function wikimediaImage(source) {
@@ -128,8 +161,10 @@ export function formatArticle(article) {
         FORBID_TAGS: ["style", "form", "input", "button", "audio", "video", "source", "iframe", "noscript", "link"],
         FORBID_ATTR: ["style", "srcset", "ping", "download", "autofocus", "poster", "background", "action", "formaction", "popover"],
         ALLOW_DATA_ATTR: false,
+        ADD_ATTR: article.mobile ? ["data-src", "data-width", "data-height", "data-alt", "data-class", "pcs-back-links"] : [],
     });
-    fragment.querySelectorAll(".mw-editsection,.mw-empty-elt,.navbox,.metadata,.noprint:not(.hatnote),.ambox,.shortdescription,.mw-indicators").forEach(element => element.remove());
+    fragment.querySelectorAll(".mw-editsection,.pcs-edit-section-link-container,.mw-empty-elt,.navbox,.metadata,.noprint:not(.hatnote),.ambox,.shortdescription,.mw-indicators").forEach(element => element.remove());
+    if (article.mobile) prepareMobileMarkup(fragment);
     for (const formula of fragment.querySelectorAll(".mwe-math-element")) {
         if (formula.querySelector("math")) formula.querySelectorAll("img").forEach(image => image.remove());
     }
@@ -169,8 +204,44 @@ export function formatArticle(article) {
         wrapper.tabIndex = 0;
         wrapper.setAttribute("role", "region");
         wrapper.setAttribute("aria-label", table.querySelector("caption")?.textContent.trim() || "Таблица");
-        table.replaceWith(wrapper);
+        if (table.matches(".infobox, .pcs-collapse-table")) {
+            const details = document.createElement("details");
+            details.className = "article-table";
+            const summary = document.createElement("summary");
+            const caption = table.querySelector("caption")?.textContent.trim();
+            summary.textContent = table.classList.contains("infobox") ? "Краткие сведения" : caption || "Таблица";
+            details.append(summary, wrapper);
+            table.replaceWith(details);
+        } else table.replaceWith(wrapper);
         wrapper.append(table);
     }
     return fragment;
+}
+
+function prepareMobileMarkup(fragment) {
+    [...fragment.children].find(element => element.localName === "header")?.remove();
+    for (const placeholder of fragment.querySelectorAll(".pcs-lazy-load-placeholder[data-src]")) {
+        const source = wikimediaImage(placeholder.dataset.src);
+        if (!source) {
+            placeholder.remove();
+            continue;
+        }
+        const image = document.createElement("img");
+        image.src = source;
+        image.alt = placeholder.dataset.alt || "";
+        image.className = placeholder.dataset.class || "";
+        for (const size of ["width", "height"]) {
+            const value = placeholder.dataset[size];
+            if (/^[1-9]\d{0,3}$/.test(value)) image.setAttribute(size, value);
+        }
+        placeholder.replaceWith(image);
+    }
+    for (const link of fragment.querySelectorAll("a.pcs-ref-back-link[pcs-back-links]")) {
+        try {
+            const target = JSON.parse(link.getAttribute("pcs-back-links"))[0];
+            const hash = new URL(target, WIKI + "/wiki/").hash;
+            if (hash) link.setAttribute("href", hash);
+        } catch { }
+        link.removeAttribute("pcs-back-links");
+    }
 }
