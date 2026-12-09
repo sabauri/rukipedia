@@ -178,8 +178,7 @@ h1, h2, h3, p { margin: 0; }
     justify-content: center;
     gap: 6px;
 }
-.quick-search { display: none; }
-.navigation svg, .pin-topic svg, .topic-name svg, .topics-filter svg, .vote-button svg, .quick-search svg {
+.navigation svg, .pin-topic svg, .topic-name svg, .topics-filter svg, .vote-button svg {
     width: 22px;
     height: 22px;
     flex: none;
@@ -564,6 +563,11 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent);
 @media (max-width: 620px) {
     .header-inner { padding-inline: 17px; }
     .layout { padding-bottom: calc(92px + var(--safe-bottom)); }
+    .topic-nav {
+        position: sticky;
+        top: calc(var(--header-height) + var(--safe-top));
+        z-index: 1;
+    }
     .navigation {
         position: fixed;
         inset: auto 17px calc(13px + var(--safe-bottom));
@@ -594,22 +598,31 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--accent);
         white-space: nowrap;
     }
     .navigation svg { width: 25px; height: 25px; }
-    .quick-search {
-        position: fixed;
-        z-index: 2;
-        right: 17px;
-        bottom: calc(100px + var(--safe-bottom));
-        display: grid;
-        place-items: center;
-        width: 54px;
-        height: 54px;
-        border-radius: 50%;
-        border: 0;
-        background: var(--ink);
-        color: var(--canvas);
+    :root[data-feed-compact] .site-header {
+        background-color: transparent;
+        pointer-events: none;
     }
-    .quick-search svg { width: 24px; height: 24px; }
-    body:has(.navigation [data-view="search"][aria-current]) .quick-search { display: none; }
+    :root[data-feed-compact] :is(.brand, #settings-button, .topic-nav) {
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(-100%);
+        pointer-events: none;
+    }
+    :root[data-feed-compact] .navigation {
+        right: auto;
+        width: 52px;
+        min-height: 52px;
+        padding: 3px;
+        pointer-events: auto;
+    }
+    :root[data-feed-compact] .navigation [data-view="feed"] { background: transparent; }
+    :root[data-feed-compact] .navigation [data-view]:not([data-view="feed"]) { display: none; }
+    @media (prefers-reduced-motion: no-preference) {
+        .site-header { transition: background-color 160ms ease; }
+        :is(.brand, #settings-button, .topic-nav) {
+            transition: opacity 160ms ease, transform 160ms ease, visibility 160ms;
+        }
+    }
     .topics-panel[open] {
         inset: auto 0 calc(10px + var(--safe-bottom));
         margin: 0 auto;
