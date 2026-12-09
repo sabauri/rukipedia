@@ -67,6 +67,9 @@
                     <button type="button" class="vote-button" data-vote="-1" aria-label="Дизлайк" aria-pressed="false" title="Дизлайк">
                         <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 10v10H3V10h4Zm0 10h10.5a2 2 0 0 0 2-1.6l1.3-6.5a2 2 0 0 0-2-2.4h-5.7l.8-4.5a2 2 0 0 0-3.7-1.1L7 10"/></svg>
                     </button>
+                    <button type="button" class="save-button card-save" aria-label="В избранное" aria-pressed="false" title="В избранное">
+                        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4V4Z"/></svg>
+                    </button>
                 </div>
             </div>
         </article>
@@ -198,21 +201,27 @@
     <dialog id="reader" aria-labelledby="article-title">
         <div class="reader-toolbar">
             <button type="button" class="utility" id="reader-back">← <span>Назад</span></button>
-            <a id="article-source" target="_blank" rel="noopener noreferrer">Википедия ↗</a>
+            <div class="reader-actions">
+                <button type="button" id="reader-contents-button" class="utility" popovertarget="article-contents" aria-label="Содержание" title="Содержание" hidden>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+                </button>
+                <button type="button" id="reader-save" class="save-button" aria-label="В избранное" aria-pressed="false" hidden>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4V4Z"/></svg>
+                </button>
+                <a id="article-source" target="_blank" rel="noopener noreferrer">Википедия ↗</a>
+            </div>
         </div>
+        <nav id="article-contents" popover aria-label="Содержание">
+            <h2>Содержание</h2>
+            <ul id="section-list"></ul>
+        </nav>
         <div class="reader-scroll" id="reader-scroll">
             <article class="reader-page">
                 <h1 id="article-title"></h1>
+                <p id="article-description" hidden></p>
                 <p id="reader-status" role="status"></p>
                 <button type="button" class="primary" id="reader-retry" hidden>Повторить</button>
-                <details id="article-contents" hidden>
-                    <summary>Содержание</summary>
-                    <ul id="section-list"></ul>
-                </details>
                 <div id="article-text"></div>
-                <button type="button" id="reader-save" class="save-button" aria-pressed="false" hidden>
-                    <span class="save-icon" aria-hidden="true">☆</span><span class="save-label">В избранное</span>
-                </button>
                 <p id="article-credit" class="muted" hidden><a id="article-revision" target="_blank" rel="noopener noreferrer">Статья и авторы в Википедии</a> ·
                     <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ru" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a></p>
             </article>

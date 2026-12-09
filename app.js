@@ -207,10 +207,6 @@ function renderSaveButton(button, article) {
     button.setAttribute("aria-pressed", saved);
     button.setAttribute("aria-label", action);
     button.title = action;
-    const icon = button.querySelector(".save-icon");
-    if (icon) icon.textContent = saved ? "★" : "☆";
-    const label = button.querySelector(".save-label");
-    if (label) label.textContent = saved ? "В избранном" : "В избранное";
 }
 
 function toggleSaved(article) {
@@ -227,7 +223,13 @@ function toggleSaved(article) {
     queueSave();
     tabStates.delete("saved");
     if (readerArticle?.id === article.id) renderSaveButton($("reader-save"), article);
-    if (view === "saved" && !profile.saved.has(article.id)) showSaved();
+    if (view === "saved") {
+        showSaved();
+        return;
+    }
+    for (const button of cards.querySelectorAll(`.card[data-id="${article.id}"] .card-save`)) {
+        renderSaveButton(button, article);
+    }
 }
 
 function overviewOf(article) {
@@ -285,6 +287,9 @@ function cardFor(article, priority = false) {
     for (const button of card.querySelectorAll("[data-vote]")) {
         button.addEventListener("click", () => toggleVote(card, article, Number(button.dataset.vote)));
     }
+    const bookmark = card.querySelector(".card-save");
+    renderSaveButton(bookmark, article);
+    bookmark.addEventListener("click", () => toggleSaved(article));
     if (view === "feed") seenObserver.observe(card);
     return card;
 }
@@ -294,6 +299,10 @@ function setCards(articles) {
     thumbnailObserver.disconnect();
     cards.replaceChildren(...articles.map((article, index) => cardFor(article, index === 0)));
 }
+
+cards.addEventListener("contextmenu", event => {
+    if (event.target.closest(".card-actions button")) event.preventDefault();
+});
 
 function resetFeed() {
     session = { shown: new Set(), recent: [], batches: 0 };
@@ -511,7 +520,9 @@ function setView(next) {
         status.textContent = previous.status;
         more.hidden = !previous.more;
         for (const card of cards.children) {
-            renderVotes(card, cardArticles.get(card));
+            const article = cardArticles.get(card);
+            renderVotes(card, article);
+            renderSaveButton(card.querySelector(".card-save"), article);
             loadCardPicture(card);
             if (next === "feed") seenObserver.observe(card);
         }
@@ -651,6 +662,9 @@ function scrollToSection(section) {
     if (!section) return;
     for (const node of articleText.querySelectorAll("[id]")) {
         if (node.id === section) {
+            for (let details = node.closest("details"); details; details = details.parentElement.closest("details")) {
+                details.open = true;
+            }
             node.scrollIntoView({ block: "start" });
             return;
         }
@@ -671,28 +685,38 @@ function closeArticle() {
     }
 }
 
-function renderSections(sections) {
+function renderSections(article) {
+    const sections = article.mobile
+        ? [...articleText.querySelectorAll("section > :is(h2,h3,h4,h5,h6)[id], .pcs-edit-section-header > h2[id]")]
+            .map(node => ({ anchor: node.id, label: node.textContent.trim(), level: Number(node.tagName[1]) - 1 }))
+        : (article.sections || []).map(section => ({
+            anchor: section.linkAnchor || section.anchor,
+            label: new DOMParser().parseFromString(section.line, "text/html").body.textContent,
+            level: section.toclevel,
+        }));
     const list = $("section-list");
     list.replaceChildren(...sections.map(section => {
         const item = document.createElement("li");
-        if (section.toclevel > 1) item.className = "subsection";
+        if (section.level > 1) item.className = "subsection";
         const link = document.createElement("a");
-        link.href = "#" + encodeURIComponent(section.linkAnchor || section.anchor);
-        const label = new DOMParser().parseFromString(section.line, "text/html").body.textContent;
-        link.textContent = label;
+        link.href = "#" + encodeURIComponent(section.anchor);
+        link.textContent = section.label;
         item.append(link);
         return item;
     }));
-    $("article-contents").hidden = !sections.length;
-    $("article-contents").open = false;
+    $("reader-contents-button").hidden = !sections.length;
 }
 
 async function syncReader() {
     readerRequest?.abort();
     clearTimeout(readerTimer);
-    if (reader.open && readerLocation) {
+    $("article-contents").hidePopover?.();
+    if (reader.open && readerLocation && articleText.childElementCount) {
         if (readerPositions.size === 50) readerPositions.delete(readerPositions.keys().next().value);
-        readerPositions.set(readerLocation, readerScroll.scrollTop);
+        readerPositions.set(readerLocation, {
+            scroll: readerScroll.scrollTop,
+            openTables: [...articleText.querySelectorAll(".article-table")].map(table => table.open),
+        });
     }
     readerLocation = location.hash;
     const params = new URLSearchParams(location.hash.slice(1));
@@ -708,10 +732,11 @@ async function syncReader() {
     const known = catalog.search(title, 1).find(article => article.searchable === normalize(title));
     readerArticle = known || null;
     $("article-title").textContent = title;
+    $("article-description").hidden = true;
     $("article-source").href = wikiLink(title);
     $("reader-status").textContent = "Загружаем статью…";
     $("reader-retry").hidden = true;
-    $("article-contents").hidden = true;
+    $("reader-contents-button").hidden = true;
     $("article-credit").hidden = true;
     $("reader-save").hidden = !known;
     if (known) renderSaveButton($("reader-save"), known);
@@ -722,24 +747,30 @@ async function syncReader() {
         const article = await fetchArticle(title, controller.signal);
         if (controller.signal.aborted) return;
         const content = formatArticle(article);
-        const extract = content.querySelector("p")?.textContent.trim().slice(0, 600) || "";
+        const extract = (content.querySelector("section > p") || content.querySelector("p"))?.textContent.trim().slice(0, 600) || "";
         readerArticle = catalog.articles.get(article.pageid) || catalog.add(
             prepareArticle([article.title, article.pageid, extract, null, [], []], topics));
         $("article-title").textContent = article.title;
+        $("article-description").textContent = article.description || "";
+        $("article-description").hidden = !article.description;
         $("article-source").href = wikiLink(article.title);
         $("article-revision").href = article.revid
             ? "https://ru.wikipedia.org/w/index.php?oldid=" + article.revid : wikiLink(article.title);
         $("reader-status").textContent = "";
         articleText.replaceChildren(content);
-        renderSections(article.sections || []);
+        renderSections(article);
         $("article-credit").hidden = false;
         $("reader-save").hidden = false;
         renderSaveButton($("reader-save"), readerArticle);
         requestAnimationFrame(() => {
             if (controller.signal.aborted) return;
-            const previousOffset = readerPositions.get(readerLocation);
-            if (previousOffset) readerScroll.scrollTop = previousOffset;
-            else scrollToSection(params.get("section"));
+            const previous = readerPositions.get(readerLocation);
+            if (previous) {
+                articleText.querySelectorAll(".article-table").forEach((table, index) => {
+                    table.open = Boolean(previous.openTables[index]);
+                });
+                readerScroll.scrollTop = previous.scroll;
+            } else scrollToSection(params.get("section"));
         });
         if (known && !opened.has(known.id)) {
             opened.add(known.id);
@@ -785,6 +816,7 @@ document.addEventListener("click", event => {
         const href = link.getAttribute("href");
         if (href.startsWith("#")) {
             event.preventDefault();
+            if ($("section-list").contains(link)) $("article-contents").hidePopover?.();
             scrollToSection(sectionKey(href.slice(1)));
         } else {
             const destination = wikiDestination(link.href);

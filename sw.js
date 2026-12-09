@@ -1,4 +1,4 @@
-const VERSION = "2.4.2";
+const VERSION = "2.5.0";
 const SCOPE = self.registration.scope;
 const SHELL = "rukipedia-shell-" + VERSION;
 const DATA = "rukipedia-catalog-2.0.0";
@@ -11,6 +11,7 @@ const FILES = [
 const INDEX = new URL("index.html", SCOPE).href;
 const LEGACY_DATA = new URL("smoldata.json", SCOPE).href;
 const MANIFEST = new URL("app.webmanifest", SCOPE).href;
+const MOBILE_ARTICLE_PATH = "/api/rest_v1/page/mobile-html/";
 const MANIFEST_THEME = new URL("manifest-theme", SCOPE).href;
 let manifestUpdate = Promise.resolve();
 
@@ -51,14 +52,15 @@ async function cachedFirst(key, name, request = key) {
     return response;
 }
 
-async function cacheArticle(request) {
+async function cacheArticle(request, mobile = false) {
     const cache = await caches.open(ARTICLES);
     const cached = await cache.match(request);
     if (cached) return cached;
     const response = await fetch(request);
     if (!response.ok) return response;
-    const data = await response.clone().json().catch(() => null);
-    if (data?.parse?.text) {
+    const valid = mobile ? response.headers.get("Content-Type")?.includes("text/html")
+        : (await response.clone().json().catch(() => null))?.parse?.text;
+    if (valid) {
         try {
             await cache.put(request, response.clone());
             const keys = await cache.keys();
@@ -91,6 +93,8 @@ self.addEventListener("fetch", event => {
         event.respondWith(cachedFirst(url.href, SHELL, request));
     } else if (url.href === LEGACY_DATA) {
         event.respondWith(cachedFirst(LEGACY_DATA, DATA, request));
+    } else if (url.origin === "https://ru.wikipedia.org" && url.pathname.startsWith(MOBILE_ARTICLE_PATH)) {
+        event.respondWith(cacheArticle(request, true));
     } else if (url.origin === "https://ru.wikipedia.org" && url.pathname === "/w/api.php" &&
                url.searchParams.get("action") === "parse" && url.searchParams.has("page")) {
         event.respondWith(cacheArticle(request));
